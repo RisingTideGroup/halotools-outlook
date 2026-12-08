@@ -17,7 +17,9 @@ import { registerExploreSchema } from "./exploreSchema.js";
 import { registerRunSql } from "./runSql.js";
 import { registerListReports } from "./listReports.js";
 import { registerGetReport } from "./getReport.js";
-import { registerRunSavedReport } from "./runSavedReport.js";
+import { registerRunReport } from "./runReport.js";
+import { registerWhoAmI } from "./whoAmI.js";
+import { SHAPING_INPUTS, shapeToolResult } from "./shape.js";
 import { registerListRecurringInvoices } from "./listRecurringInvoices.js";
 import { registerListTimesheets } from "./listTimesheets.js";
 import { registerListContracts } from "./listContracts.js";
@@ -55,6 +57,7 @@ import { registerGetRecurringContractProfitability } from "./getRecurringContrac
  *  in tools/list — kept the same as the prior registerAllTools calls. */
 const TOOL_REGISTRY: Array<{ name: string; register: (s: McpServer) => void }> = [
   // Operational
+  { name: "whoAmI", register: registerWhoAmI },
   { name: "findContact", register: registerFindContact },
   { name: "listOpenTickets", register: registerListOpenTickets },
   { name: "searchTickets", register: registerSearchTickets },
@@ -109,10 +112,11 @@ const TOOL_REGISTRY: Array<{ name: string; register: (s: McpServer) => void }> =
   { name: "getPrepayAccountBalance", register: registerGetPrepayAccountBalance },
   { name: "getRecurringContractProfitability", register: registerGetRecurringContractProfitability },
 
-  // Database access + REST escape hatch
+  // Reports (any agent who can see the report) → Database (advanced: needs
+  // the agent's report-writer permission) → REST escape hatch
   { name: "listReports", register: registerListReports },
+  { name: "runReport", register: registerRunReport },
   { name: "getReport", register: registerGetReport },
-  { name: "runSavedReport", register: registerRunSavedReport },
   { name: "exploreSchema", register: registerExploreSchema },
   { name: "runSql", register: registerRunSql },
   { name: "haloApiGet", register: registerHaloApiGet },
@@ -138,6 +142,7 @@ interface ToolMetadata {
 
 const TOOL_METADATA: Record<string, ToolMetadata> = {
   // Operational
+  whoAmI: { title: "Me: Signed-in agent and permissions", readOnly: true },
   findContact: { title: "Contact: Find by email", readOnly: true },
   listOpenTickets: { title: "Tickets: List open for client/user", readOnly: true },
   searchTickets: { title: "Tickets: Free-text search", readOnly: true },
@@ -192,12 +197,12 @@ const TOOL_METADATA: Record<string, ToolMetadata> = {
   getPrepayAccountBalance: { title: "Projects: Prepay account balance", readOnly: true },
   getRecurringContractProfitability: { title: "Financial: Recurring contract profitability", readOnly: true },
 
-  // Database + escape hatch
-  listReports: { title: "Database: List saved reports", readOnly: true },
-  getReport: { title: "Database: Read a saved report's SQL", readOnly: true },
-  runSavedReport: { title: "Database: Run a saved report (no SQL permission needed)", readOnly: true },
-  exploreSchema: { title: "Database: Explore schema (start here)", readOnly: true },
-  runSql: { title: "Database: Run SQL SELECT", readOnly: true },
+  // Reports + Database (advanced) + escape hatch
+  listReports: { title: "Reports: List saved reports", readOnly: true },
+  runReport: { title: "Reports: Run a saved report", readOnly: true },
+  getReport: { title: "Reports: Read a saved report's SQL", readOnly: true },
+  exploreSchema: { title: "Database (advanced): Explore schema — needs report-writer permission", readOnly: true },
+  runSql: { title: "Database (advanced): Run SQL SELECT — needs report-writer permission", readOnly: true },
   haloApiGet: { title: "API: Read Halo REST endpoint (GET only)", readOnly: true },
   haloApiRaw: { title: "API: Raw Halo REST call (writes / escape hatch)", readOnly: false },
 };
@@ -277,7 +282,7 @@ const HALO_BODY_LIMIT = 4000;
  *  report-writer permission with a 400 "Please contact the administrator"
  *  (or a 403). Tell the agent the read path instead of letting it retry. */
 const REPORT_PERMISSION_HINT =
-  "This needs Halo's report-writer permission, which this agent does not have. Saved reports still run for anyone who can see them: call listReports, then runSavedReport with the report id.";
+  "This needs Halo's report-writer permission, which this agent does not have (whoAmI shows the agent's claims). Saved reports still run for anyone who can see them: call listReports, then runReport with the report id.";
 
 function hintFor(status: number | undefined, path: string | undefined, message: string): string | undefined {
   if (!path || !/^\/Report(\?|\/|$)/i.test(path)) return undefined;
@@ -358,6 +363,50 @@ export function withToolErrorReporting(server: McpServer): McpServer {
   }) as McpServer;
 }
 
+type RawShape = Record<string, unknown>;
+
+/**
+ * Wrap an McpServer so EVERY tool accepts `fields` and `schema_only` and has
+ * its successful JSON output projected / schematised and size-capped
+ * (shapeToolResult). Tool files stay unaware: the two parameters are merged
+ * into their input shape here and stripped before their callback runs.
+ * Only plain zod raw shapes are extended — which is every tool in this kit;
+ * anything else registers untouched.
+ */
+export function withResponseShaping(server: McpServer): McpServer {
+  return new Proxy(server, {
+    get(target, prop, receiver) {
+      if (prop === "registerTool") {
+        return (name: string, config: { inputSchema?: unknown }, cb: (...a: unknown[]) => unknown) => {
+          const raw = config?.inputSchema;
+          const isRawShape =
+            raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as { parse?: unknown }).parse !== "function";
+          const merged = isRawShape
+            ? { ...SHAPING_INPUTS, ...(raw as RawShape) } // a tool's own definition wins
+            : raw;
+          const wrapped = async (args: unknown, ...rest: unknown[]) => {
+            const { fields, schema_only, ...own } = (args ?? {}) as RawShape & {
+              fields?: string[];
+              schema_only?: boolean;
+            };
+            const result = (await cb(own, ...rest)) as { isError?: boolean; content?: unknown };
+            return shapeToolResult(result, { fields, schemaOnly: schema_only });
+          };
+          return (
+            target as unknown as {
+              registerTool: (n: string, c: unknown, f: (...a: unknown[]) => unknown) => unknown;
+            }
+          ).registerTool(name, { ...config, inputSchema: merged }, wrapped);
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === "function"
+        ? (value as (...a: unknown[]) => unknown).bind(target)
+        : value;
+    },
+  }) as McpServer;
+}
+
 export const TOOL_COUNT = TOOL_REGISTRY.length;
 
 export function registerAllTools(
@@ -367,7 +416,8 @@ export function registerAllTools(
 ): void {
   assertToolCatalogueParity();
 
-  const target = withToolPrefix(withToolErrorReporting(server), prefix);
+  // Outer → inner: prefix the name, report errors as JSON, shape the output.
+  const target = withToolPrefix(withToolErrorReporting(withResponseShaping(server)), prefix);
   for (const tool of TOOL_REGISTRY) {
     if (suppress?.has(tool.name)) continue;
     tool.register(target);

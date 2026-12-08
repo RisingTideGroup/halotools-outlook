@@ -1,5 +1,9 @@
+import { z } from "zod";
+
 /**
- * Response shaping for the raw REST tools (haloApiGet / haloApiRaw).
+ * Response shaping. `fields` / `schema_only` and the size cap apply to EVERY
+ * tool (withResponseShaping in index.ts); the trims below apply to the raw
+ * REST tools (haloApiGet / haloApiRaw) via shapeResponse.
  *
  * Halo's bootstrap endpoints are built for its own UI and carry payloads an
  * agent never needs: `/Agent/me?includedetails=true` is 13 MB on a mid-size
@@ -43,11 +47,74 @@ export const ENDPOINT_TRIMS: ReadonlyArray<{ match: RegExp; keys: ReadonlySet<st
  *  note telling the agent how to narrow the call. */
 export const MAX_RESPONSE_CHARS = 200_000;
 
+/** Input parameters every tool gains (see withResponseShaping in index.ts). */
+export const SHAPING_INPUTS = {
+  fields: z
+    .array(z.string().min(1))
+    .optional()
+    .describe(
+      "Return only these properties of the result (case-insensitive; dot paths such as 'agent.name' reach nested objects). Applies to the record, to every element of an array, and to every element of the collection arrays inside a {record_count, tickets:[…]} style envelope. Use it on anything bigger than one record.",
+    ),
+  schema_only: z
+    .boolean()
+    .optional()
+    .describe(
+      "Return the SHAPE of the result instead of its data: every value replaced by its type ('string', 'number', 'string(datetime)', 'string|null'), arrays collapsed to one merged element plus an '<n> items' marker. One cheap call to learn which properties exist before asking for them with `fields`.",
+    ),
+};
+
+export interface ShapeResultOptions {
+  fields?: string[];
+  schemaOnly?: boolean;
+  maxChars?: number;
+}
+
+type TextContent = { type: "text"; text: string };
+
+/**
+ * Apply `fields` / `schema_only` and the size cap to a tool result. Only
+ * successful text content that parses as JSON is touched; images, plain
+ * text and error results pass through unchanged.
+ */
+export function shapeToolResult<T extends { isError?: boolean; content?: unknown }>(
+  result: T,
+  opts: ShapeResultOptions,
+): T {
+  if (!result || result.isError || !Array.isArray(result.content)) return result;
+  const cap = opts.maxChars ?? MAX_RESPONSE_CHARS;
+  const content = (result.content as Array<{ type?: string }>).map((item) => {
+    if (!item || item.type !== "text") return item;
+    const { text } = item as TextContent;
+    let out = text;
+    if (opts.fields?.length || opts.schemaOnly) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        return item; // not JSON — leave it
+      }
+      if (opts.fields?.length) parsed = pickFields(parsed, opts.fields);
+      if (opts.schemaOnly) parsed = toSchema(parsed);
+      out = JSON.stringify(parsed, null, 2) ?? "null";
+    }
+    if (out.length > cap) {
+      out =
+        out.slice(0, cap) +
+        `\n… [truncated: ${out.length.toLocaleString()} chars; narrow the call with fields, schema_only, count/page_size, or a more specific tool]`;
+    }
+    return out === text ? item : { ...item, text: out };
+  });
+  return { ...result, content };
+}
+
 export interface ShapeOptions {
   path: string;
+  /** Applied here only when the caller is not going through
+   *  withResponseShaping (tests, scripts); the tool layer applies them. */
   fields?: string[];
   schemaOnly?: boolean;
   includeAll?: boolean;
+  /** Size cap; Number.MAX_SAFE_INTEGER leaves capping to the tool layer. */
   maxChars?: number;
 }
 
@@ -57,6 +124,7 @@ export interface Shaped {
   truncated: boolean;
 }
 
+/** Trim a raw REST response (and optionally project / schema it). */
 export function shapeResponse(value: unknown, opts: ShapeOptions): Shaped {
   const trimmed: string[] = [];
   let out = value;
