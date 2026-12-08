@@ -980,7 +980,12 @@ export async function uploadInlineImage(
   if (!token) throw new Error("uploadInlineImage: not authenticated");
 
   const form = new FormData();
-  form.append("file", blob);
+  // The file part MUST carry a filename with an image extension. A Blob
+  // appended without one is sent as "blob" and Halo answers 400 "Invalid file
+  // type. Must be .gif, .jpeg, .jpg, .png, .svg, .blob, .ogg, .oga." (verified
+  // 2026-12-08 against Halo SaaS) — which is what silently broke every inline
+  // image until now.
+  form.append("file", blob, `inline.${imageExtensionFor(blob.type)}`);
   form.append("ticket_id", String(ticketId ?? 0));
   form.append("image_upload_id", "0");
   form.append("image_upload_key", "");
@@ -1010,6 +1015,16 @@ export async function uploadInlineImage(
   traceRequest({ ts, method: "POST", path: tracePath, status: res.status, ms: Date.now() - started, count: json.link ? 1 : 0 });
   if (!json.link) throw new Error("Halo /api/attachment/image returned no link");
   return json.link;
+}
+
+/** Extension Halo's image endpoint accepts for a MIME type; png when unsure
+ *  (Halo sniffs the bytes, the extension only has to pass its allow-list). */
+function imageExtensionFor(contentType: string): string {
+  const t = (contentType || "").toLowerCase();
+  if (t.includes("jpeg") || t.includes("jpg")) return "jpg";
+  if (t.includes("gif")) return "gif";
+  if (t.includes("svg")) return "svg";
+  return "png";
 }
 
 /** Base64 → Blob, exposed so surface code can hand fetched image bytes to
