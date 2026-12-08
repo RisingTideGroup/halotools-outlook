@@ -4,68 +4,6 @@ User-visible changes, newest first. Dates are the day the change reached `main`
 (production rebuilds are triggered separately on EasyPanel). PR numbers link to
 the dev → main promotion that carried the change.
 
-## Unreleased
-
-### MCP server
-
-- `exploreSchema` gains `action: "lookup"`: without `lookup_id` it lists the
-  tenant's LOOKUP categories and the map of which table holds the label for
-  each coded column (status, request type, client, site, contact, agent, team,
-  SLA, category, charge rate, outcome); with `lookup_id` it returns that
-  category's codes and labels. `runSql` and `exploreSchema` now instruct the
-  agent to join those tables for labels instead of hard-coding `CASE WHEN`
-  values, which differ per tenant. `runSql` also instructs that computed
-  string columns be `CAST(... AS NVARCHAR(max))`, since the report engine does
-  not offer varchar columns as filters.
-- Every tool now accepts `fields` (return only the named properties, dot paths,
-  applied inside list envelopes) and `schema_only` (the result's shape with
-  types instead of values and array sizes), and every successful JSON result
-  is capped at 200 k characters with a narrowing note. Added once at the tool
-  registration layer, so typed tools, analytics tools and the raw REST tools
-  all behave the same.
-- New `whoAmI` tool: the agent this connection acts as (id, name, email, team,
-  admin flag) and their effective permission claims, with the claims this
-  kit's tools depend on called out. Use it to explain a refusal.
-- `runSavedReport` is renamed `runReport` and listed first in the reports
-  group; `runSql` and `exploreSchema` are retitled "Database (advanced)" with
-  the report-writer permission stated in the title.
-- `haloApiGet` / `haloApiRaw` additionally trim UI-only payload by default (agent
-  language packs, avatar bytes, access-control rows everywhere; field metadata,
-  address book, nav layout, dashboards, templates on `/ClientCache`), listed
-  under `_trimmed` and restorable with `include_all`. Responses over 200 k
-  characters are cut with a note. Measured on a real tenant: `/Agent/me` with
-  details 13.2 MB → 24 KB, `/ClientCache` 5.4 MB → 580 KB (90 KB as schema).
-- A Report Center permission refusal ("Please contact the administrator" or a
-  403 on `/Report`) now carries a `hint` pointing at `listReports` +
-  `runReport`.
-- New `runReport` tool runs an existing Report Center report by id
-  through `GET /Report/{id}?loadreport=true`, with a reporting-period preset
-  (today … last_12_months, all_time) or a custom date range. It is a plain
-  read, so agents without permission to write SQL can still pull data from
-  reports others saved; `runSql` and `exploreSchema` now tell the agent to fall
-  back to it on a permissions refusal. `getReport` no longer claims to
-  validate a report (a plain GET never ran it) and returns the output columns,
-  date-filter flag and saved period instead.
-- New `getAttachment` tool downloads a ticket attachment or an inline screenshot
-  (`/attachment/image?token=…`) and returns images as viewable image content,
-  other files as `{filename, contentType, size, base64}`. 5 MB cap. Halo's JSON
-  API never returns file bytes, so `haloApiGet` on those paths now fails with a
-  clear non-JSON error that points here.
-- New `uploadAttachment` tool stores a file on a ticket via `POST /Attachment`,
-  normalising bare base64 to the data URI Halo requires (bare base64 was
-  silently discarded).
-- `appendActionToTicket` gains `is_response`: sends `action_isresponse: true`
-  so Halo stamps the ticket's response date and SLA state and adds its
-  "Responded" action, as the web app does on a first reply.
-- Tool errors are now JSON `{error, status, message, halo}` carrying Halo's own
-  response body. A 403 from Halo is reported as a permission error instead of
-  "Session expired"; a report that Halo accepts but cannot run is flagged as an
-  error with its `load_error`.
-
-### Docs
-
-- [Settings reference](docs/outlook-settings.md) for the Outlook add-in and this changelog.
-
 ## 2026-12-08
 
 ### Outlook add-in
@@ -77,6 +15,67 @@ the dev → main promotion that carried the change.
   Bytes are resolved from the message's attachments, then from the exported
   `.eml`, and uploaded with a proper filename; the pane warns when an image
   stays unresolved instead of failing silently. (#136, #137)
+
+### MCP server
+
+- New `getAttachment` tool downloads a ticket attachment or an inline screenshot
+  (`/attachment/image?token=…`) and returns images as viewable image content,
+  other files as `{filename, contentType, size, base64}`. 5 MB cap. Halo's JSON
+  API never returns file bytes, so `haloApiGet` on those paths now fails with a
+  clear non-JSON error that points here. (#139)
+- New `uploadAttachment` tool stores a file on a ticket via `POST /Attachment`,
+  normalising bare base64 to the data URI Halo requires (bare base64 was
+  silently discarded). (#139)
+- `appendActionToTicket` gains `is_response`: sends `action_isresponse: true`
+  so Halo stamps the ticket's response date and SLA state and adds its
+  "Responded" action, as the web app does on a first reply. (#139)
+- Tool errors are now JSON `{error, status, message, halo}` carrying Halo's own
+  response body. A 403 from Halo is reported as a permission error instead of
+  "Session expired"; a report that Halo accepts but cannot run is flagged as an
+  error with its `load_error`. (#139)
+- New `runReport` tool runs an existing Report Center report by id
+  through `GET /Report/{id}?loadreport=true`, with a reporting-period preset
+  (today … last_12_months, all_time) or a custom date range. It is a plain
+  read, so agents without permission to write SQL can still pull data from
+  reports others saved; `runSql` and `exploreSchema` now tell the agent to fall
+  back to it on a permissions refusal. `getReport` no longer claims to
+  validate a report (a plain GET never ran it) and returns the output columns,
+  date-filter flag and saved period instead. (#140, renamed from
+  `runSavedReport` in #142)
+- `haloApiGet` / `haloApiRaw` trim UI-only payload by default (agent language
+  packs, avatar bytes, access-control rows everywhere; field metadata, address
+  book, nav layout, dashboards, templates on `/ClientCache`), listed under
+  `_trimmed` and restorable with `include_all`. Measured on a real tenant:
+  `/Agent/me` with details 13.2 MB → 24 KB, `/ClientCache` 5.4 MB → 580 KB
+  (90 KB as schema). A Report Center permission refusal ("Please contact the
+  administrator" or a 403 on `/Report`) now carries a `hint` pointing at
+  `listReports` + `runReport`. (#141)
+- Every tool now accepts `fields` (return only the named properties, dot paths,
+  applied inside list envelopes) and `schema_only` (the result's shape with
+  types instead of values and array sizes), and every successful JSON result
+  is capped at 200 k characters with a narrowing note. Added once at the tool
+  registration layer, so typed tools, analytics tools and the raw REST tools
+  all behave the same. (#142)
+- New `whoAmI` tool: the agent this connection acts as (id, name, email, team,
+  admin flag) and their effective permission claims, with the claims this
+  kit's tools depend on called out. Use it to explain a refusal. (#142)
+- `runSql` and `exploreSchema` are retitled "Database (advanced)" with the
+  report-writer permission stated in the title; `runReport` is listed first in
+  the reports group. (#142)
+- `exploreSchema` gains `action: "lookup"`: without `lookup_id` it lists the
+  tenant's LOOKUP categories and the map of which table holds the label for
+  each coded column (status, request type, client, site, contact, agent, team,
+  SLA, category, charge rate, outcome); with `lookup_id` it returns that
+  category's codes and labels. `runSql` and `exploreSchema` now instruct the
+  agent to join those tables for labels instead of hard-coding `CASE WHEN`
+  values, which differ per tenant, and to `CAST(... AS NVARCHAR(max))` computed
+  string columns, since the report engine does not offer varchar columns as
+  filters. (#143)
+
+### Docs
+
+- [Settings reference](docs/outlook-settings.md) for the Outlook add-in and
+  this changelog. (#139)
 
 ## 2026-12-07
 
