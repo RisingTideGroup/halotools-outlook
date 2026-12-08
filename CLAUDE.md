@@ -41,7 +41,7 @@ Inside each app, imports of HaloPSA client logic come from `@iusehalo/halo-api`.
 - Fluent stays in app workspaces; never depend on it from `packages/halo-api`.
 - All Halo API calls go through `packages/halo-api/src/api.ts::call`. Adds bearer auth, 401-retry-on-refresh, and network-failure messaging.
 - Components avoid persistent state. Tenant + tokens live in the `@iusehalo/halo-api` config module; per-user preferences live in app-specific defaults files.
-- HaloPSA SQL constraints (Report Center, Runbooks): no single-line comments, no trailing semicolons, one statement, no variables.
+- HaloPSA SQL constraints (Report Center, Runbooks): no single-line comments, no trailing semicolons, one statement, no variables. Computed string columns (`case when … then 'x' end`, concatenations, `coalesce(col, 'None')`) must be `CAST(... AS NVARCHAR(max))`: SQL Server types the literal as varchar and Halo's report engine omits varchar columns from `filterable_columns` (verified 2026-12-08); nvarchar ones are filterable.
 
 ## Common dev commands
 
