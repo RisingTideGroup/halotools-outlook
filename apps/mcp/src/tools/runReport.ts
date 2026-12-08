@@ -34,9 +34,9 @@ const inputSchema = {
     .describe(`Rows to return (default ${DEFAULT_MAX_ROWS}). result_count always reports the full size.`),
 };
 
-export function registerRunSavedReport(server: McpServer): void {
+export function registerRunReport(server: McpServer): void {
   server.registerTool(
-    "runSavedReport",
+    "runReport",
     {
       title: "Run a saved HaloPSA report and return its rows",
       description:

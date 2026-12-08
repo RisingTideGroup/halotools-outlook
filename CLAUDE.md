@@ -100,7 +100,7 @@ Email-to-ticket threading uses RFC 5322 headers — no Halo custom fields, no ad
   5. Report Center has two execution paths with different permissions. `POST /api/Report`
      with `_loadreportonly` runs ad hoc SQL (`runReportSql`, needs the agent's create-report
      permission). `GET /api/Report/{id}?loadreport=true` runs a SAVED report under the
-     report's own access rules (`runSavedReport`); a plain GET without `loadreport` never
+     report's own access rules (`runReport` (halo-api: `runSavedReport`)); a plain GET without `loadreport` never
      executes (`report.loaded: false`). `reportingperiod` codes: 0 today, 1 yesterday,
      2 last week, 3 last month, 4 last quarter, 5 last 12 months, 6 all time, 7 custom
      (`reportingperiodstartdate`/`reportingperiodenddate`, full ISO, any other parameter
@@ -118,8 +118,14 @@ Email-to-ticket threading uses RFC 5322 headers — no Halo custom fields, no ad
   wraps every tool callback and returns `{error, status, message, halo}` as the tool result
   (`isError: true`); tool files just throw. `runSql` flags `load_error` responses the same way.
   `HaloApiError.path` lets the wrapper add a `hint` for endpoint-specific refusals (today: the
-  Report Center permission denial → use `runSavedReport`).
-- **Raw REST tool responses are shaped** (`apps/mcp/src/tools/shape.ts`). Halo's bootstrap
+  Report Center permission denial → use `runReport` (halo-api: `runSavedReport`)).
+- **Every MCP tool takes `fields` / `schema_only`.** `withResponseShaping` in
+  `apps/mcp/src/tools/index.ts` merges the two parameters into each tool's zod raw shape at
+  registration, strips them before the tool's callback runs, and applies `shapeToolResult`
+  (projection, schema, 200 k-char cap) to successful JSON text content. Tool files never
+  implement these themselves; a tool that defines its own `fields` key wins. Proxy order is
+  prefix → error reporting → shaping → real server.
+- **Raw REST tool responses are additionally trimmed** (`apps/mcp/src/tools/shape.ts`). Halo's bootstrap
   endpoints are sized for its UI, not an agent: `/Agent/me?includedetails=true` is 13 MB
   (9 MB `languagepack`, 160 KB `access_control`, base64 `agentphotodata`) and `/ClientCache`
   is 5 MB (same agent record + `fieldinfos` 735 KB, `emailaddressbook`, `nav_layout`,

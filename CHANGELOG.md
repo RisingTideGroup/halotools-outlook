@@ -8,10 +8,19 @@ the dev → main promotion that carried the change.
 
 ### MCP server
 
-- `haloApiGet` / `haloApiRaw` shape their responses: `fields` returns only the
-  named properties (dot paths; applied to every element inside Halo's list
-  envelopes), `schema_only` returns the object's shape with types instead of
-  values and array sizes, and UI-only payload is trimmed by default (agent
+- Every tool now accepts `fields` (return only the named properties, dot paths,
+  applied inside list envelopes) and `schema_only` (the result's shape with
+  types instead of values and array sizes), and every successful JSON result
+  is capped at 200 k characters with a narrowing note. Added once at the tool
+  registration layer, so typed tools, analytics tools and the raw REST tools
+  all behave the same.
+- New `whoAmI` tool: the agent this connection acts as (id, name, email, team,
+  admin flag) and their effective permission claims, with the claims this
+  kit's tools depend on called out. Use it to explain a refusal.
+- `runSavedReport` is renamed `runReport` and listed first in the reports
+  group; `runSql` and `exploreSchema` are retitled "Database (advanced)" with
+  the report-writer permission stated in the title.
+- `haloApiGet` / `haloApiRaw` additionally trim UI-only payload by default (agent
   language packs, avatar bytes, access-control rows everywhere; field metadata,
   address book, nav layout, dashboards, templates on `/ClientCache`), listed
   under `_trimmed` and restorable with `include_all`. Responses over 200 k
@@ -19,8 +28,8 @@ the dev → main promotion that carried the change.
   details 13.2 MB → 24 KB, `/ClientCache` 5.4 MB → 580 KB (90 KB as schema).
 - A Report Center permission refusal ("Please contact the administrator" or a
   403 on `/Report`) now carries a `hint` pointing at `listReports` +
-  `runSavedReport`.
-- New `runSavedReport` tool runs an existing Report Center report by id
+  `runReport`.
+- New `runReport` tool runs an existing Report Center report by id
   through `GET /Report/{id}?loadreport=true`, with a reporting-period preset
   (today … last_12_months, all_time) or a custom date range. It is a plain
   read, so agents without permission to write SQL can still pull data from
