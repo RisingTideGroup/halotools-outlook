@@ -117,6 +117,16 @@ Email-to-ticket threading uses RFC 5322 headers — no Halo custom fields, no ad
 - **MCP tool errors are structured.** `withToolErrorReporting` in `apps/mcp/src/tools/index.ts`
   wraps every tool callback and returns `{error, status, message, halo}` as the tool result
   (`isError: true`); tool files just throw. `runSql` flags `load_error` responses the same way.
+  `HaloApiError.path` lets the wrapper add a `hint` for endpoint-specific refusals (today: the
+  Report Center permission denial → use `runSavedReport`).
+- **Raw REST tool responses are shaped** (`apps/mcp/src/tools/shape.ts`). Halo's bootstrap
+  endpoints are sized for its UI, not an agent: `/Agent/me?includedetails=true` is 13 MB
+  (9 MB `languagepack`, 160 KB `access_control`, base64 `agentphotodata`) and `/ClientCache`
+  is 5 MB (same agent record + `fieldinfos` 735 KB, `emailaddressbook`, `nav_layout`,
+  `dashboards`, `templates`…). `HEAVY_KEYS` are stripped at any depth and `ENDPOINT_TRIMS`
+  at the top level unless `include_all`; `fields` projects (dot paths, into list envelopes);
+  `schema_only` returns types + array counts; `MAX_RESPONSE_CHARS` cuts the rest with a
+  narrowing note. Add new endpoint trims there, not in tool files.
 - **Companion docs ship with the change.** `docs/outlook-settings.md` documents every pane
   setting (purpose, location, options, default, storage); `CHANGELOG.md` records user-visible
   changes per dev → main promotion. Update both in the same PR as the code.

@@ -77,9 +77,14 @@ import type {
 } from "./types.js";
 
 class HaloApiError extends Error {
-  constructor(public status: number, public body: string) {
+  /** API path (without the `/api` prefix) the failing request targeted, when
+   *  known — lets callers explain endpoint-specific refusals (e.g. a Report
+   *  Center permission denial) without parsing Halo's message. */
+  public path?: string;
+  constructor(public status: number, public body: string, path?: string) {
     super(`Halo API ${status}: ${body}`);
     this.name = "HaloApiError";
+    if (path) this.path = path;
   }
 }
 
@@ -270,7 +275,7 @@ async function call<T>(
       await clearTokens();
       throw new NotAuthenticatedError("Session expired — please sign in again");
     }
-    throw new HaloApiError(res.status, body);
+    throw new HaloApiError(res.status, body, path);
   }
 
   if (res.status === 204) {
@@ -294,6 +299,7 @@ async function call<T>(
         (/^(image|application\/octet-stream|application\/pdf)/i.test(contentType)
           ? ". This endpoint serves file bytes — use getAttachmentContent / the getAttachment tool for it."
           : `: ${text.slice(0, 200)}`),
+      path,
     );
   }
   trace(res.status, { count: countOf(json) });

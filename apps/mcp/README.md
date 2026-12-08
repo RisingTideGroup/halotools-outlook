@@ -27,6 +27,7 @@ Runs in two modes:
 | `runSavedReport`        | Run a saved report by id (`GET /Report/{id}?loadreport=true`) with a period preset or custom range. Works without SQL permission. |
 | `getReport`             | Read a saved report's SQL and columns without running it.                   |
 | `runSql` / `exploreSchema` | Ad hoc SQL via Report Center (needs the agent's create-report permission). |
+| `haloApiGet` / `haloApiRaw` | REST passthrough with response shaping: `fields` (dot-path projection, applied inside list envelopes), `schema_only` (types instead of values, arrays merged + counted), default trims of UI-only payload (`include_all` disables), 200 k-char cap with a narrowing note. |
 
 Plus the analytics, categorisation, similarity and project tools listed in `src/tools/index.ts`.
 
