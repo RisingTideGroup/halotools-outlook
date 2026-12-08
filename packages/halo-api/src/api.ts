@@ -2416,6 +2416,8 @@ export interface SchemaExploreResult {
   rowCount: number;
   rows: Record<string, unknown>[];
   note: string;
+  /** Only on action 'lookup' without an id: the coded-column → label-table map. */
+  codeLookups?: typeof CODE_LOOKUPS;
 }
 
 /**
@@ -2426,18 +2428,72 @@ export interface SchemaExploreResult {
  *  - "sample":  `select top N *` from a table (optionally with a `where`), to
  *               see real values and reverse-engineer which column holds what.
  */
+/**
+ * Where Halo keeps the label for a coded column. Verified 2026-12-08 on Halo
+ * SaaS (column names are exact; join on the pair shown). The generic LOOKUP
+ * table holds the rest: `fid` is the category (the REST API calls it
+ * `lookupid`), `fcode` the code, `fvalue` the label, `finactive` the retired
+ * flag — e.g. fid 17 = charge rates, 21 = ITIL request types, 45 = canned
+ * text groups. Per-tenant categories are discovered with
+ * exploreSchema(action:'lookup').
+ */
+export const CODE_LOOKUPS: ReadonlyArray<{ column: string; table: string; key: string; label: string; note?: string }> = [
+  { column: "FAULTS.Status", table: "TSTATUS", key: "Tstatus", label: "tstatusdesc", note: "TstatusType 0 = open-type status" },
+  { column: "FAULTS.RequestTypeNew", table: "REQUESTTYPE", key: "RTid", label: "rtdesc", note: "RTRequestType = ITIL code, RTIsProject / RTIsOpportunity flags" },
+  { column: "FAULTS.Requesttype (ITIL code)", table: "LOOKUP where fid = 21", key: "fcode", label: "fvalue" },
+  { column: "FAULTS.Areaint", table: "AREA", key: "Aarea", label: "aareadesc", note: "client / company" },
+  { column: "FAULTS.sitenumber", table: "SITE", key: "Ssitenum", label: "sdesc", note: "Sarea = the site's client" },
+  { column: "FAULTS.Assignedtoint, Clearwhoint, ACTIONS.whoagentid, ACTIONS.actionbyunum", table: "UNAME", key: "Unum", label: "uname", note: "agents; exclude bots coalesce(uisapiagent,0)=0" },
+  { column: "FAULTS.userid, ACTIONS.actionbyuid", table: "USERS", key: "Uid", label: "uusername", note: "contacts (external users)" },
+  { column: "FAULTS.TeamId", table: "SECTIONDETAIL", key: "SDid", label: "SDSectionName", note: "FAULTS.sectio_ already carries the team NAME" },
+  { column: "FAULTS.Slaid", table: "SLAHEAD", key: "Slid", label: "Sldesc" },
+  { column: "FAULTS.categoryid2..5", table: "CATEGORYDETAIL", key: "CDid", label: "CDCategoryName", note: "cdlevel1..3 are the hierarchy; FAULTS.category2..5 already carry the names" },
+  { column: "ACTIONS.ActionCode (charge rate)", table: "LOOKUP where fid = 17", key: "fcode", label: "fvalue", note: "0 / -1 = no charge" },
+  { column: "ACTIONS.actoutcomeid", table: "TOUTCOME", key: "Oid", label: "Ooutcome", note: "ACTIONS.Actoutcome already carries the outcome NAME" },
+];
+
 export async function exploreSchema(opts: {
-  action: "tables" | "columns" | "sample";
+  action: "tables" | "columns" | "sample" | "lookup";
   table?: string;
   filter?: string;
   where?: string;
   limit?: number;
+  /** For action 'lookup': the LOOKUP category (fid / REST lookupid). Omit to
+   *  list the categories. */
+  lookupId?: number;
 }): Promise<SchemaExploreResult> {
   const { action } = opts;
   const table = opts.table?.trim();
   const filter = opts.filter?.trim();
   const where = opts.where?.trim();
   const lit = (s: string) => s.replace(/'/g, "''");
+
+  if (action === "lookup") {
+    if (opts.lookupId === undefined) {
+      const like = filter ? ` where fvalue like '%${lit(filter)}%'` : "";
+      const sql = `select fid, count(*) as entries, min(fvalue) as example from LOOKUP${like} group by fid order by fid offset 0 rows`;
+      const rows = await reportRows(sql);
+      return {
+        action,
+        sql,
+        rowCount: rows.length,
+        rows,
+        note:
+          "LOOKUP categories on this tenant (fid = the REST API's lookupid). Call again with lookup_id to see a category's codes and labels. Well-known: 17 = charge rates (ACTIONS.ActionCode), 21 = ITIL request types (FAULTS.Requesttype), 45 = canned text groups. Dedicated tables cover the rest — see the codeLookups list in this response and join on them instead of hard-coding CASE WHEN values.",
+        codeLookups: CODE_LOOKUPS,
+      };
+    }
+    const fid = Math.trunc(opts.lookupId);
+    const sql = `select fcode, fvalue, finactive from LOOKUP where fid = ${fid} order by fcode offset 0 rows`;
+    const rows = await reportRows(sql);
+    return {
+      action,
+      sql,
+      rowCount: rows.length,
+      rows,
+      note: `Codes and labels for LOOKUP category ${fid}. In a report, join rather than hard-code: left join LOOKUP l on l.fid = ${fid} and l.fcode = <column> and read l.fvalue. finactive = 'True' marks retired entries that may still appear on old records.`,
+    };
+  }
 
   if (table && !SQL_IDENTIFIER_RE.test(table)) {
     throw new HaloApiError(
