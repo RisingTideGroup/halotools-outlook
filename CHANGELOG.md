@@ -8,6 +8,14 @@ the dev → main promotion that carried the change.
 
 ### MCP server
 
+- New `runSavedReport` tool runs an existing Report Center report by id
+  through `GET /Report/{id}?loadreport=true`, with a reporting-period preset
+  (today … last_12_months, all_time) or a custom date range. It is a plain
+  read, so agents without permission to write SQL can still pull data from
+  reports others saved; `runSql` and `exploreSchema` now tell the agent to fall
+  back to it on a permissions refusal. `getReport` no longer claims to
+  validate a report (a plain GET never ran it) and returns the output columns,
+  date-filter flag and saved period instead.
 - New `getAttachment` tool downloads a ticket attachment or an inline screenshot
   (`/attachment/image?token=…`) and returns images as viewable image content,
   other files as `{filename, contentType, size, base64}`. 5 MB cap. Halo's JSON

@@ -21,8 +21,14 @@ Runs in two modes:
 | `logNote`               | Create a CRM note against a client / user / site.                           |
 | `searchCannedText`      | Search saved canned-text snippets, optionally scoped to a group.            |
 | `getActivityFeed`       | Merged activity feed (actions, notes, status changes) for a client/user.    |
+| `getAttachment`         | Download an attachment or inline image (images return as image content).   |
+| `uploadAttachment`      | Store a file on a ticket via `POST /Attachment`.                            |
+| `listReports`           | List saved Report Center reports.                                           |
+| `runSavedReport`        | Run a saved report by id (`GET /Report/{id}?loadreport=true`) with a period preset or custom range. Works without SQL permission. |
+| `getReport`             | Read a saved report's SQL and columns without running it.                   |
+| `runSql` / `exploreSchema` | Ad hoc SQL via Report Center (needs the agent's create-report permission). |
 
-More to come: time entries, invoices, recurring invoices, reports, runbooks, etc.
+Plus the analytics, categorisation, similarity and project tools listed in `src/tools/index.ts`.
 
 ## Build & run
 

@@ -97,6 +97,15 @@ Email-to-ticket threading uses RFC 5322 headers — no Halo custom fields, no ad
      CDN URL) and `/attachment/image?token=…` serves bytes. `getAttachmentContent` in
      `packages/halo-api` follows the link (tenant host / `*.haloservicedesk.com` only, 5 MB cap).
      `POST /Attachment` stores a file only with a data-URI `data_base64` (`uploadAttachment`).
+  5. Report Center has two execution paths with different permissions. `POST /api/Report`
+     with `_loadreportonly` runs ad hoc SQL (`runReportSql`, needs the agent's create-report
+     permission). `GET /api/Report/{id}?loadreport=true` runs a SAVED report under the
+     report's own access rules (`runSavedReport`); a plain GET without `loadreport` never
+     executes (`report.loaded: false`). `reportingperiod` codes: 0 today, 1 yesterday,
+     2 last week, 3 last month, 4 last quarter, 5 last 12 months, 6 all time, 7 custom
+     (`reportingperiodstartdate`/`reportingperiodenddate`, full ISO, any other parameter
+     name is ignored), 8 this week, 9 this month, 10 this quarter, 11 this year,
+     12 tomorrow (verified 2026-12-08). `REPORTING_PERIODS` in `api.ts` is the map.
   Halo also reports partial failures on a 200 via `_warning` on the returned record — always surface it.
   If something breaks at runtime, try the alternates before assuming a deeper bug.
 - **`call()` auth classification is client-aware.** 401 always clears tokens and throws
