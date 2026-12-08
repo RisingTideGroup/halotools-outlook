@@ -526,14 +526,23 @@ function AppendDialog({
     setBusy(true);
     try {
       const rawHtml = sanitizeOutlookHtml(await getBody("html"));
-      const html =
-        getDefaults().includeInlineImages !== false
-          ? await resolveInlineCidImages(rawHtml, ticketId)
-          : rawHtml;
+      const wantEml = emlSupported && attachEml;
+      const embedImages = getDefaults().includeInlineImages !== false;
+      // One .eml export serves both the attachment and the inline-image bytes.
+      const eml = emlSupported && (wantEml || embedImages) ? await getMessageAsEml() : undefined;
+      let html = rawHtml;
+      const imageWarnings: string[] = [];
+      if (embedImages) {
+        const images = await resolveInlineCidImages(rawHtml, ticketId, { emlBase64: eml?.base64 });
+        html = images.html;
+        if (images.unresolved > 0) imageWarnings.push(inlineImageWarning(images.unresolved));
+      }
       const { attachments, warnings } = await buildEmailAttachments({
         includeFiles: includeAttachments && attachmentCount > 0,
-        attachEml: emlSupported && attachEml,
+        attachEml: wantEml,
+        eml,
       });
+      warnings.unshift(...imageWarnings);
 
       // Direction-aware outcome. Sent items get "Outgoing Email" so Halo
       // attributes them as agent-to-customer; inbox messages stay
@@ -955,11 +964,25 @@ function CreateDialog({
     setBusy(true);
     try {
       // See sanitizeOutlookHtml usage in the append flow above — same reason.
-      const html = sanitizeOutlookHtml(await getBody("html"));
+      const rawHtml = sanitizeOutlookHtml(await getBody("html"));
+      const wantEml = emlSupported && attachEml;
+      const embedImages = getDefaults().includeInlineImages !== false;
+      const eml = emlSupported && (wantEml || embedImages) ? await getMessageAsEml() : undefined;
+      // No ticket id yet: Halo accepts the upload unlinked and the note's
+      // <img src> links still resolve once the ticket exists.
+      let html = rawHtml;
+      const imageWarnings: string[] = [];
+      if (embedImages) {
+        const images = await resolveInlineCidImages(rawHtml, undefined, { emlBase64: eml?.base64 });
+        html = images.html;
+        if (images.unresolved > 0) imageWarnings.push(inlineImageWarning(images.unresolved));
+      }
       const { attachments, warnings } = await buildEmailAttachments({
         includeFiles: includeAttachments && attachmentCount > 0,
-        attachEml: emlSupported && attachEml,
+        attachEml: wantEml,
+        eml,
       });
+      warnings.unshift(...imageWarnings);
 
       const isOutgoing = email.direction === "outgoing";
       // `details` mirrors the `note` convention from the append flow — just
@@ -1148,9 +1171,17 @@ function toHaloAttachment(f: FetchedAttachment): HaloAttachmentInline {
  * (when asked and the host supports it). Partial failures become warnings,
  * never errors — a missing attachment shouldn't stop the action being logged.
  */
+function inlineImageWarning(count: number): string {
+  return count === 1
+    ? "1 embedded image couldn't be uploaded to Halo and will show as a broken image."
+    : `${count} embedded images couldn't be uploaded to Halo and will show as broken images.`;
+}
+
 async function buildEmailAttachments(opts: {
   includeFiles: boolean;
   attachEml: boolean;
+  /** Already-exported .eml (the caller may have fetched it for inline images). */
+  eml?: { filename: string; base64: string };
 }): Promise<{ attachments: HaloAttachmentInline[]; warnings: string[] }> {
   const attachments: HaloAttachmentInline[] = [];
   const warnings: string[] = [];
@@ -1162,7 +1193,7 @@ async function buildEmailAttachments(opts: {
     }
   }
   if (opts.attachEml) {
-    const eml = await getMessageAsEml();
+    const eml = opts.eml ?? (await getMessageAsEml());
     if (!eml) {
       warnings.push("The original email (.eml) couldn't be exported from Outlook and was skipped.");
     } else if (eml.base64.length > EML_MAX_BASE64_CHARS) {

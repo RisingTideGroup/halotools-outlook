@@ -124,6 +124,18 @@ Email-to-ticket threading uses RFC 5322 headers — no Halo custom fields, no ad
   handler's 4 s safety covers only the lookup phase; once a POST starts the
   budget is 25 s and the event completes after the write (and marker clear)
   finishes. Ending the runtime mid-write is what produced half-logged tickets.
+- **Inline images (`src="cid:…"`) must be resolved to bytes client-side; the
+  Outlook REST callback-token path is dead.** Microsoft turned legacy callback
+  tokens off across Microsoft 365, so `getCallbackTokenAsync` + Outlook REST
+  v2.0 returns nothing on Outlook on the web / new Outlook. `resolveInlineCidImages`
+  in `apps/outlook/src/lib/office.ts` gets bytes from (1) `item.attachments`
+  entries with a `contentId` (classic), then (2) the message exported with
+  `getAsFileAsync` (.eml, Mailbox 1.14) parsed by `lib/mime.ts` for Content-ID
+  parts (verified against a real new-Outlook export), then (3) REST as a
+  last resort. Both append AND create must run it; it returns counts so the
+  pane can warn when an image stays unresolved, and it logs every stage under
+  diagnostics source `inline-images`. Uploads go to `/api/attachment/image`
+  and are traced.
 - **Office.js loads from MS CDN**, not from npm. The `<script>` tag in `index.html` and `auth/callback.html` pulls it. `@types/office-js` provides the TS types.
 - **Office Dialog API for OAuth.** `displayDialogAsync` requires HTTPS even for localhost dev, and the initial URL must be on the add-in's own origin. We wrap third-party authorize URLs in a same-origin `/outlook/auth/start.html` bounce page.
 - **Dialog cross-domain redirects → `validDomains`.** Once the OAuth dialog opens, every redirect it follows must stay within domains listed in `validDomains`. If a tenant's Halo uses Azure AD / Google / Okta SSO, the authorize endpoint redirects through `login.microsoftonline.com` etc. — those need to be in `validDomains` or Outlook kills the dialog with the generic "this add-in could not be started" error. Template lists Microsoft + Google by default; admins on Okta / Auth0 / custom SAML need to either add their SSO domain to the manifest or sign in to Halo directly in a separate tab first so the authorize endpoint short-circuits without an SSO bounce.
