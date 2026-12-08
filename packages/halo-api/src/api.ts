@@ -6,6 +6,7 @@ import type {
   HaloUser,
   HaloTicket,
   HaloAction,
+  HaloAttachment,
   HaloAttachmentInline,
   HaloTicketType,
   TicketKind,
@@ -251,10 +252,20 @@ async function call<T>(
     // 5xx and other 4xx (404 not-found, 422 validation, etc.) stay as
     // HaloApiError so callers can show specific messages without booting
     // the user back to sign-in.
+    //
+    // The 403 / 400-marker translation only applies to interactive clients
+    // (ones holding a refresh token, i.e. the Outlook/Teams panes). A
+    // stateless caller such as the MCP server carries a per-request access
+    // token Halo already accepted for other endpoints, so a 403 there is a
+    // Halo permission denial (report access, ticket visibility) and the
+    // agent needs Halo's own message, not "sign in again".
+    const interactive = Boolean(getTokens()?.refreshToken);
     const isAuthFailure =
       res.status === 401 ||
-      res.status === 403 ||
-      (res.status === 400 && /invalid_?token|expired_?token|invalid_?grant|unauthorized/i.test(body));
+      (interactive &&
+        (res.status === 403 ||
+          (res.status === 400 &&
+            /invalid_?token|expired_?token|invalid_?grant|unauthorized/i.test(body))));
     if (isAuthFailure) {
       await clearTokens();
       throw new NotAuthenticatedError("Session expired — please sign in again");
@@ -266,7 +277,25 @@ async function call<T>(
     trace(204, { count: 0 });
     return undefined as unknown as T;
   }
-  const json = (await res.json()) as T;
+  // Parse the body ourselves rather than res.json(): an endpoint that answers
+  // with bytes (attachment downloads, /attachment/image?token=…) or an HTML
+  // error page would otherwise surface as a bare SyntaxError with no status or
+  // content type. Raise a HaloApiError that says what came back instead.
+  const text = await res.text();
+  let json: T;
+  try {
+    json = (text === "" ? undefined : JSON.parse(text)) as T;
+  } catch {
+    const contentType = res.headers.get("content-type") ?? "unknown";
+    trace(res.status, { error: `non-JSON response (${contentType})` });
+    throw new HaloApiError(
+      res.status,
+      `Expected JSON but Halo returned ${contentType} (${text.length} bytes)` +
+        (/^(image|application\/octet-stream|application\/pdf)/i.test(contentType)
+          ? ". This endpoint serves file bytes — use getAttachmentContent / the getAttachment tool for it."
+          : `: ${text.slice(0, 200)}`),
+    );
+  }
   trace(res.status, { count: countOf(json) });
   return json;
 }
@@ -1031,6 +1060,134 @@ function imageExtensionFor(contentType: string): string {
  *  uploadInlineImage without re-implementing the decode. */
 export function imageBase64ToBlob(base64: string, contentType: string): Blob {
   return base64ToBlob(base64, contentType);
+}
+
+// ---------- Attachments: download / upload ----------
+
+/** Default cap on bytes fetched by getAttachmentContent. Halo's own image
+ *  endpoint accepts ~5 MB pastes, and anything larger blows an agent's
+ *  context window long before it's useful. */
+export const ATTACHMENT_FETCH_LIMIT_BYTES = 5 * 1024 * 1024;
+
+export interface AttachmentContent {
+  /** Halo attachment id when the download started from one; 0 for a URL. */
+  id: number;
+  /** Original filename (Halo keeps it in `desc`; `filename` is the stored name). */
+  filename: string;
+  contentType: string;
+  size: number;
+  bytes: Uint8Array;
+}
+
+/**
+ * Fetch an attachment's bytes.
+ *
+ * Halo never returns file bytes from its JSON API: `GET /api/Attachment/{id}`
+ * answers `{ link }` — a signed CDN URL (verified 2026-12-08, Halo SaaS) — and
+ * inline images in notes are `/attachment/image?token=…` links on the tenant
+ * host that 301 to the same CDN. Both resolve without a bearer. So: resolve
+ * the link, follow redirects, enforce the byte cap (content-length first, then
+ * the body itself) and hand back bytes + content type.
+ *
+ * `source` is an attachment id, an absolute URL on the tenant host or its CDN,
+ * or a tenant-relative path such as `/attachment/image?token=…`. Any other
+ * host is refused — this runs server-side in the MCP server and must not be a
+ * general-purpose fetch proxy.
+ */
+export async function getAttachmentContent(
+  source: number | string,
+  opts: { maxBytes?: number } = {},
+): Promise<AttachmentContent> {
+  const cfg = getConfig();
+  if (!cfg) throw new NotAuthenticatedError("No tenant config");
+  const base = cfg.haloBaseUrl.replace(/\/+$/, "");
+  const maxBytes = opts.maxBytes ?? ATTACHMENT_FETCH_LIMIT_BYTES;
+
+  let id = 0;
+  let filename = "";
+  let url: string;
+  if (typeof source === "number") {
+    id = Math.trunc(source);
+    const meta = await call<{ link?: string; s3url?: string; desc?: string; filename?: string; content_type?: string }>(
+      `/Attachment/${id}?includedetails=true`,
+    );
+    const link = meta.link || meta.s3url;
+    if (!link) throw new HaloApiError(404, `Attachment ${id} has no download link`);
+    filename = meta.desc || meta.filename || "";
+    url = link;
+  } else {
+    url = source.startsWith("/") ? `${base}${source}` : source;
+  }
+
+  const target = new URL(url);
+  const tenantHost = new URL(base).host;
+  if (target.host !== tenantHost && !/\.haloservicedesk\.com$/i.test(target.host)) {
+    throw new HaloApiError(400, `Refusing to fetch ${target.host}: not the Halo tenant or its CDN`);
+  }
+
+  const started = Date.now();
+  const ts = new Date().toISOString();
+  const tracePath = `${target.pathname}${target.search ? "?…" : ""}`;
+  let res: Response;
+  try {
+    res = await fetch(target.toString(), { redirect: "follow" });
+  } catch (e) {
+    traceRequest({ ts, method: "GET", path: tracePath, status: 0, ms: Date.now() - started, error: (e as Error).message });
+    throw new HaloApiError(0, `Attachment download failed: ${(e as Error).message}`);
+  }
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    traceRequest({ ts, method: "GET", path: tracePath, status: res.status, ms: Date.now() - started, error: body.slice(0, 300) });
+    throw new HaloApiError(res.status, body || `attachment download returned ${res.status}`);
+  }
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    traceRequest({ ts, method: "GET", path: tracePath, status: res.status, ms: Date.now() - started, error: "over size cap" });
+    throw new HaloApiError(413, `Attachment is ${declared} bytes; cap is ${maxBytes}`);
+  }
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.byteLength > maxBytes) {
+    throw new HaloApiError(413, `Attachment is ${buf.byteLength} bytes; cap is ${maxBytes}`);
+  }
+  traceRequest({ ts, method: "GET", path: tracePath, status: res.status, ms: Date.now() - started, count: 1 });
+  const contentType = (res.headers.get("content-type") ?? "application/octet-stream").split(";")[0].trim();
+  if (!filename) {
+    const last = target.pathname.split("/").pop() ?? "";
+    filename = last && last !== "image" ? last : "";
+  }
+  return { id, filename, contentType, size: buf.byteLength, bytes: buf };
+}
+
+export interface UploadAttachmentPayload {
+  ticket_id: number;
+  filename: string;
+  /** Base64 payload, with or without the `data:<mime>;base64,` prefix. */
+  data_base64: string;
+  contenttype?: string;
+  isimage?: boolean;
+}
+
+/**
+ * Store a file on a ticket as a first-class attachment (`POST /api/Attachment`).
+ * Verified 2026-12-08 on Halo SaaS: the body is an array of one record with
+ * `ticket_id`, `filename`, `isimage` and `data_base64` as a data URI; the
+ * response is the stored record (`id`, `s3url`, `content_type`, `filesize`).
+ * Bare base64 is normalised to a data URI the same way as inline attachments
+ * on actions (`withDataUriAttachments`).
+ */
+export async function uploadAttachment(payload: UploadAttachmentPayload): Promise<HaloAttachment> {
+  const { contenttype, data_base64, ...rest } = payload;
+  const mime = contenttype || "application/octet-stream";
+  const body = {
+    ...rest,
+    data_base64: /^data:/i.test(data_base64) ? data_base64 : `data:${mime};base64,${data_base64}`,
+    isimage: payload.isimage ?? mime.startsWith("image/"),
+  };
+  const res = await call<HaloAttachment | HaloAttachment[] | { attachments?: HaloAttachment[] }>(
+    "/Attachment",
+    { method: "POST", body: JSON.stringify([body]) },
+  );
+  return unwrapWriteResponse<HaloAttachment>(res, "attachments");
 }
 
 function writeControlSnapshot(control: HaloControl): void {

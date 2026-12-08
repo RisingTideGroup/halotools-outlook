@@ -296,6 +296,25 @@ export interface HaloAttachmentInline {
   isimage?: boolean;
 }
 
+/** Stored attachment record as `/api/Attachment` returns it (POST response and
+ *  `includedetails=true` reads). `filename` is Halo's stored name (a GUID plus
+ *  extension); `desc` keeps the name it was uploaded with. */
+export interface HaloAttachment {
+  id: number;
+  filename: string;
+  desc?: string;
+  content_type?: string;
+  filesize?: number;
+  isimage?: boolean;
+  ticket_id?: number;
+  action_id?: number;
+  datecreated?: string;
+  /** Signed CDN URL, present on writes; reads answer `{ link }` instead. */
+  s3url?: string;
+  link?: string;
+  _warning?: string;
+}
+
 export interface CreateActionPayload {
   ticket_id: number;
   outcome: string;
@@ -388,6 +407,12 @@ export interface CreateActionPayload {
   who_agentid?: number;
   /** Author type discriminator: 1 = agent (outbound), 2 = user (inbound). */
   who_type?: number;
+  /** Count this action as the ticket's response. Halo then stamps
+   *  FAULTS.FResponseDate / the SLA response state and emits the same
+   *  "Responded" system action the web app adds on a first reply. Verified
+   *  2026-12-08 on Halo SaaS: without it an API-posted "Email User" action
+   *  never sets the response date even when the outcome counts as a response. */
+  action_isresponse?: boolean;
 }
 
 export interface CreateTicketPayload {

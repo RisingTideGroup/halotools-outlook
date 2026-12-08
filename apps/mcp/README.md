@@ -189,6 +189,7 @@ apps/mcp/
 ## Limitations / deferred
 
 - No tests yet.
-- No tool for attachments / ticket updates / time entries / invoices — coming.
+- No tool for ticket updates / time entries / invoices — coming. Attachments are covered by `getAttachment` (download / view, 5 MB cap) and `uploadAttachment`.
+- Tool errors are returned as JSON `{error, status, message, halo}` carrying Halo's own response body, so a bad request (`400`, with Halo's `Message`) reads differently from a permission refusal (`403`) or an expired token (`401`, `error: "not_authenticated"`). A report that Halo accepts but cannot run is flagged `isError` with its `load_error`.
 - HTTP state (pending OAuth flows, one-time codes) is in-process; horizontal scaling needs Redis or signed JWTs.
 - Rate limiting: 429s from Halo are retried with backoff (honoring `Retry-After`, capped at 4 attempts / 30s per wait) — but there's no proactive throttling or request queuing on our side, so a burst of concurrent tool calls (e.g. multiple AI clients against the same tenant) can still trip Halo's limit before the retry kicks in.

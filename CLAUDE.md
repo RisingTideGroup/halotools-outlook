@@ -90,8 +90,27 @@ Email-to-ticket threading uses RFC 5322 headers — no Halo custom fields, no ad
 - **Halo API payload variations.** Halo's REST endpoints vary slightly between versions. Two places to watch:
   1. Inline attachments on `/Actions` and `/Tickets`: the field is `data_base64` but the value MUST be a data URI (`data:<mime>;base64,<payload>`). Bare base64 returns 200 with `_warning: "Unable to save attachment…"` and `attachments[].id === 0` — nothing stored. Verified 2026-10-01 against Halo SaaS (also works for `message/rfc822` .eml). `appendAction`/`createTicket` in `packages/halo-api` normalise this; don't bypass them.
   2. Action `outcome` strings are tenant-configurable (`"Email Received"` is the assumed default).
+  3. An API-posted action never sets the ticket's response date on its own, even when its
+     outcome is configured to count as a response; send `action_isresponse: true` and Halo
+     stamps `FResponseDate`/SLA state and emits its "Responded" action (verified 2026-12-08).
+  4. Halo's JSON API never returns file bytes: `GET /Attachment/{id}` answers `{link}` (signed
+     CDN URL) and `/attachment/image?token=…` serves bytes. `getAttachmentContent` in
+     `packages/halo-api` follows the link (tenant host / `*.haloservicedesk.com` only, 5 MB cap).
+     `POST /Attachment` stores a file only with a data-URI `data_base64` (`uploadAttachment`).
   Halo also reports partial failures on a 200 via `_warning` on the returned record — always surface it.
   If something breaks at runtime, try the alternates before assuming a deeper bug.
+- **`call()` auth classification is client-aware.** 401 always clears tokens and throws
+  `NotAuthenticatedError`. 403 (and 400 bodies with OAuth error markers) do so only for
+  interactive clients that hold a refresh token; a stateless caller (the MCP server passes
+  an access token per request) gets a `HaloApiError` with Halo's body, because there a 403
+  is a Halo permission denial the agent must read, not an expired session. Non-JSON 2xx
+  bodies throw `HaloApiError` naming the content type instead of a bare SyntaxError.
+- **MCP tool errors are structured.** `withToolErrorReporting` in `apps/mcp/src/tools/index.ts`
+  wraps every tool callback and returns `{error, status, message, halo}` as the tool result
+  (`isError: true`); tool files just throw. `runSql` flags `load_error` responses the same way.
+- **Companion docs ship with the change.** `docs/outlook-settings.md` documents every pane
+  setting (purpose, location, options, default, storage); `CHANGELOG.md` records user-visible
+  changes per dev → main promotion. Update both in the same PR as the code.
 - **The on-send handler runs in TWO runtimes; classic Outlook's has no
   localStorage.** `apps/outlook/public/launchevent.js` is loaded as a plain
   script by classic Outlook on Windows into a JavaScript-only runtime (no
@@ -172,7 +191,7 @@ When bumping, update `MANIFEST_VERSION` only — the wizard handles the `.revisi
 - Server-side detection / classification layer — v2 work.
 - Halo webhook handling — needs a backend.
 - Time-tracking beyond per-action `time_taken` minutes — full timer / charge code logic is out of scope.
-- Refactoring `apps/teams` / `apps/mcp` / `apps/browser-ext` to depend on `@iusehalo/halo-api` — they currently carry their own Halo client copies. Migration is a follow-up so each app can be moved independently.
+- Refactoring `apps/teams` / `apps/browser-ext` to depend on `@iusehalo/halo-api` — they currently carry their own Halo client copies. (`apps/mcp` already imports `@iusehalo/halo-api`; its per-request tenant/token comes from `apps/mcp/src/halo/context.ts` via AsyncLocalStorage.)
 
 ## Likely first tasks after handoff
 

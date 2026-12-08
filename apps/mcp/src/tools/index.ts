@@ -8,6 +8,8 @@ import { registerAppendActionToTicket } from "./appendActionToTicket.js";
 import { registerLogNote } from "./logNote.js";
 import { registerSearchCannedText } from "./searchCannedText.js";
 import { registerGetActivityFeed } from "./getActivityFeed.js";
+import { registerGetAttachment } from "./getAttachment.js";
+import { registerUploadAttachment } from "./uploadAttachment.js";
 
 import { registerHaloApiRaw } from "./haloApiRaw.js";
 import { registerHaloApiGet } from "./haloApiGet.js";
@@ -60,6 +62,8 @@ const TOOL_REGISTRY: Array<{ name: string; register: (s: McpServer) => void }> =
   { name: "logNote", register: registerLogNote },
   { name: "searchCannedText", register: registerSearchCannedText },
   { name: "getActivityFeed", register: registerGetActivityFeed },
+  { name: "getAttachment", register: registerGetAttachment },
+  { name: "uploadAttachment", register: registerUploadAttachment },
 
   // Analytics — foundation reads
   { name: "listRecurringInvoices", register: registerListRecurringInvoices },
@@ -140,6 +144,8 @@ const TOOL_METADATA: Record<string, ToolMetadata> = {
   logNote: { title: "CRM: Log non-ticket note", readOnly: false },
   searchCannedText: { title: "Snippets: Search canned text", readOnly: true },
   getActivityFeed: { title: "CRM: Get activity feed", readOnly: true },
+  getAttachment: { title: "Tickets: Download attachment / view image", readOnly: true },
+  uploadAttachment: { title: "Tickets: Attach a file", readOnly: false },
 
   // Analytics — foundation reads
   listRecurringInvoices: { title: "Financial: List recurring invoices", readOnly: true },
@@ -250,6 +256,88 @@ export function withToolPrefix(server: McpServer, prefix: string): McpServer {
   }) as McpServer;
 }
 
+/** Shape every tool error is reported in. `halo` is Halo's own response body
+ *  (parsed when it is JSON) so the agent can tell a bad request from a
+ *  permissions refusal; `message` is the most specific line we can extract. */
+export interface ToolErrorReport {
+  error: "halo_api_error" | "not_authenticated" | "tool_error";
+  status?: number;
+  message: string;
+  halo?: unknown;
+}
+
+const HALO_BODY_LIMIT = 4000;
+
+export function describeToolError(err: unknown): ToolErrorReport {
+  const e = err as { name?: string; message?: string; status?: number; body?: string };
+  if (e && e.name === "HaloApiError") {
+    const raw = typeof e.body === "string" ? e.body : "";
+    let halo: unknown = raw.length > HALO_BODY_LIMIT ? `${raw.slice(0, HALO_BODY_LIMIT)}…` : raw;
+    let message = e.message ?? "Halo API error";
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      halo = parsed;
+      if (parsed && typeof parsed === "object") {
+        const p = parsed as Record<string, unknown>;
+        const detail = [p.Message, p.message, p.error_description, p.error, p.title]
+          .find((v) => typeof v === "string" && v.length > 0) as string | undefined;
+        if (detail) message = detail;
+      } else if (typeof parsed === "string" && parsed) {
+        message = parsed;
+      }
+    } catch {
+      if (raw) message = raw.length > 500 ? `${raw.slice(0, 500)}…` : raw;
+    }
+    return { error: "halo_api_error", status: e.status, message, halo };
+  }
+  if (e && e.name === "NotAuthenticatedError") {
+    return {
+      error: "not_authenticated",
+      status: 401,
+      message: `${e.message ?? "Not authenticated"} — the Halo token was rejected; reconnect the MCP server to sign in again.`,
+    };
+  }
+  return { error: "tool_error", message: e?.message ?? String(err) };
+}
+
+/**
+ * Wrap an McpServer so every tool callback reports a thrown error as a JSON
+ * document (see ToolErrorReport) instead of the SDK's default — which is only
+ * `error.message`, losing Halo's status and body. Like withToolPrefix, this is
+ * a single chokepoint: tool files keep throwing and never format errors.
+ */
+export function withToolErrorReporting(server: McpServer): McpServer {
+  return new Proxy(server, {
+    get(target, prop, receiver) {
+      if (prop === "registerTool") {
+        return (name: string, config: unknown, cb: (...a: unknown[]) => unknown) =>
+          (
+            target as unknown as {
+              registerTool: (n: string, c: unknown, f: (...a: unknown[]) => unknown) => unknown;
+            }
+          ).registerTool(name, config, async (...args: unknown[]) => {
+            try {
+              return await cb(...args);
+            } catch (err) {
+              const report = describeToolError(err);
+              process.stderr.write(
+                `halo-mcp-server: ${name} failed: ${report.error} ${report.status ?? ""} ${report.message}\n`,
+              );
+              return {
+                isError: true,
+                content: [{ type: "text", text: JSON.stringify(report, null, 2) }],
+              };
+            }
+          });
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === "function"
+        ? (value as (...a: unknown[]) => unknown).bind(target)
+        : value;
+    },
+  }) as McpServer;
+}
+
 export const TOOL_COUNT = TOOL_REGISTRY.length;
 
 export function registerAllTools(
@@ -259,7 +347,7 @@ export function registerAllTools(
 ): void {
   assertToolCatalogueParity();
 
-  const target = withToolPrefix(server, prefix);
+  const target = withToolPrefix(withToolErrorReporting(server), prefix);
   for (const tool of TOOL_REGISTRY) {
     if (suppress?.has(tool.name)) continue;
     tool.register(target);

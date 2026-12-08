@@ -27,6 +27,12 @@ const inputSchema = {
     .nonnegative()
     .optional()
     .describe("Time spent in decimal hours (e.g. 0.25 = 15 minutes)."),
+  is_response: z
+    .boolean()
+    .optional()
+    .describe(
+      "Set true when this action is the agent's reply to the customer (an 'Email User' / first response). Halo then stamps the ticket's response date and SLA response state and adds its 'Responded' system action, exactly as the web app does — the API does NOT do this on its own, even for outcomes configured to count as a response. Leave unset for internal notes and time entries. Check the ticket's responsedate first if you only want to flag the first reply.",
+    ),
 };
 
 export function registerAppendActionToTicket(server: McpServer): void {
@@ -38,13 +44,14 @@ export function registerAppendActionToTicket(server: McpServer): void {
         "Append an action to an existing HaloPSA ticket — e.g. log a phone call, add an internal note, or record what was done. Use this rather than createTicket when continuing work on an existing issue. Default outcome is 'Note'.",
       inputSchema,
     },
-    async ({ ticket_id, note, outcome, hiddenfromuser, timetaken }) => {
+    async ({ ticket_id, note, outcome, hiddenfromuser, timetaken, is_response }) => {
       const action = await appendAction({
         ticket_id,
         note,
         outcome: outcome ?? "Note",
         hiddenfromuser,
         timetaken,
+        ...(is_response ? { action_isresponse: true } : {}),
       });
       return {
         content: [
@@ -57,6 +64,7 @@ export function registerAppendActionToTicket(server: McpServer): void {
                 outcome: action.outcome,
                 actionnumber: action.actionnumber,
                 datetime: action.datetime,
+                _warning: action._warning,
               },
               null,
               2,
