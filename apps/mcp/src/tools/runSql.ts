@@ -39,6 +39,8 @@ export function registerRunSql(server: McpServer): void {
         "",
         "EXPLORE FIRST: before writing a report against tables/columns you're not certain of, call exploreSchema to learn the database — find the table (action 'tables'), inspect its columns (action 'columns'), and look at real sample rows (action 'sample'). Halo's schema is huge and the naming is unintuitive (FAULT = ticket, ACTION = note); guessing a column name wastes a query and produces wrong numbers. Understand the structure, THEN spend the effort writing the report here. Also check listReports for an existing saved report first.",
         "",
+        "PERMISSIONS: this tool POSTs ad hoc SQL, which Halo only allows for agents who may create reports. If it (or exploreSchema) comes back with a 400/403 permissions error such as 'Please contact the administrator', do not retry — switch to listReports + runSavedReport, which run reports the MSP already saved via a plain GET and work for any agent who can see the report.",
+        "",
         "WHEN TO BATCH:",
         "Pass an array of SQL strings (max 10) when you need several uncorrelated datasets that a single JOIN can't express — e.g. \"MRR rollup AND top 10 overdue invoices AND licence expiry list\" for a dashboard answer. Halo runs them in parallel and returns the bundle in one round-trip. For correlated data that a JOIN handles, use a single query.",
         "",

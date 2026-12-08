@@ -2243,25 +2243,29 @@ export interface ReportDefinition {
   mainEntity: string | null;
   sql: string | null;
   usesDynamicSql: boolean;
-  /** Whether the report's SQL actually runs right now. A report with
-   *  `validates.error` (or hand-edited/dynamic SQL) is NOT a trustworthy worked
-   *  example — read it for ideas, but verify the logic and columns before reuse. */
-  validates: { loaded: boolean; error: string | null };
+  /** True when the SQL references @startdate/@enddate, i.e. the reporting
+   *  period passed to runSavedReport changes the result. */
+  sqlHasDateFilter: boolean;
+  /** The reporting period the report was saved with (see REPORTING_PERIODS);
+   *  what runSavedReport uses when no period is given. */
+  savedReportingPeriod: number;
+  /** Column names the report produces, in order. */
+  columns: string[];
 }
 
 /**
- * Fetch one saved report's full definition, including its SQL, so the query can
- * be read and learned from (Guideline 6: reverse-engineer from existing
- * reports). The GET auto-runs the report, so we surface whether it currently
- * loads (validates) as a real-or-broken signal — don't trust a report blindly.
- * The bulky column / permission / schedule / chart metadata and the rendered
- * table_html are dropped.
+ * Fetch one saved report's definition, including its SQL, so the query can be
+ * read and learned from (Guideline 6: reverse-engineer from existing reports).
+ * This does NOT execute the report — a plain GET returns `report.loaded:
+ * false` (verified 2026-12-08); execution is `runSavedReport`, which also
+ * surfaces `load_error` for broken SQL. The bulky column / permission /
+ * schedule / chart metadata is dropped.
  */
 export async function getReport(id: number): Promise<ReportDefinition> {
   const r = await call<Record<string, unknown>>(
     `/Report/${Math.trunc(id)}?includedetails=true`,
   );
-  const run = (r.report ?? {}) as { loaded?: boolean; load_error?: string };
+  const cols = Array.isArray(r.columns) ? (r.columns as Array<{ name?: string }>) : [];
   return {
     id: num(r.id),
     name: String(r.name ?? ""),
@@ -2269,11 +2273,121 @@ export async function getReport(id: number): Promise<ReportDefinition> {
     mainEntity: r.mainentity ? String(r.mainentity) : null,
     sql: r.sql != null ? String(r.sql) : null,
     usesDynamicSql: Boolean(r.usesdynamicsql),
-    validates: {
-      loaded: Boolean(run.loaded),
-      error: run.load_error ? String(run.load_error) : null,
-    },
+    sqlHasDateFilter: Boolean(r.sqlhasdatefilter),
+    savedReportingPeriod: num(r.reportingperiod),
+    columns: cols.map((c) => String(c.name ?? "")).filter(Boolean),
   };
+}
+
+// ---------- Report Center: run a saved report (GET, no SQL permission) ----------
+
+/**
+ * Halo's `reportingperiod` codes for `GET /api/Report/{id}?loadreport=true`,
+ * mapped by observing the `reportingperiodstartdate`/`enddate` Halo echoes
+ * back (verified 2026-12-08 on Halo SaaS, a Monday): weeks run Sunday to
+ * Saturday, "last 12 months" is a rolling window, "custom" (7) takes
+ * `reportingperiodstartdate` / `reportingperiodenddate` as full ISO strings
+ * and ignores any other date parameter name.
+ */
+export const REPORTING_PERIODS = {
+  today: 0,
+  yesterday: 1,
+  last_week: 2,
+  last_month: 3,
+  last_quarter: 4,
+  last_12_months: 5,
+  all_time: 6,
+  custom: 7,
+  this_week: 8,
+  this_month: 9,
+  this_quarter: 10,
+  this_year: 11,
+  tomorrow: 12,
+} as const;
+
+export type ReportingPeriodName = keyof typeof REPORTING_PERIODS;
+
+export interface RunSavedReportOptions {
+  /** Preset period name or raw Halo code. Omit to use the period the report
+   *  was saved with. Ignored (forced to `custom`) when a date range is given. */
+  period?: ReportingPeriodName | number;
+  /** Custom range start (date or ISO datetime); sets period = custom. */
+  start?: string;
+  /** Custom range end (date or ISO datetime); sets period = custom. */
+  end?: string;
+}
+
+export interface SavedReportRun {
+  id: number;
+  name: string;
+  reportingPeriod: number;
+  periodStart: string | null;
+  periodEnd: string | null;
+  loaded: boolean;
+  loadError: string | null;
+  resultCount: number;
+  columns: string[];
+  rows: Record<string, unknown>[];
+  _warning?: string;
+}
+
+/**
+ * Execute a saved Report Center report by id and return its rows.
+ *
+ * This is the read path for agents who may not write their own SQL: it is a
+ * plain GET on the saved report (`loadreport=true`), so Halo applies the
+ * report's own access rules and no "create report" permission is involved —
+ * unlike `runReportSql`, which POSTs ad hoc SQL through `/api/Report`.
+ * Verified 2026-12-08 on Halo SaaS: `loadreport=true` runs the report
+ * (`report.loaded`, `report.rows`, `result_count`), and a plain GET does not.
+ */
+export async function runSavedReport(
+  id: number,
+  opts: RunSavedReportOptions = {},
+): Promise<SavedReportRun> {
+  const q = new URLSearchParams({ loadreport: "true" });
+  const hasRange = Boolean(opts.start || opts.end);
+  let period: number | undefined =
+    typeof opts.period === "string" ? REPORTING_PERIODS[opts.period] : opts.period;
+  if (hasRange) period = REPORTING_PERIODS.custom;
+  if (period !== undefined) q.set("reportingperiod", String(Math.trunc(period)));
+  if (hasRange) {
+    if (!opts.start || !opts.end) {
+      throw new HaloApiError(400, "A custom range needs both start and end");
+    }
+    q.set("reportingperiodstartdate", toHaloIso(opts.start));
+    q.set("reportingperiodenddate", toHaloIso(opts.end));
+  }
+  const r = await call<Record<string, unknown>>(`/Report/${Math.trunc(id)}?${q}`);
+  const run = (r.report ?? {}) as {
+    loaded?: boolean;
+    load_error?: string;
+    rows?: Record<string, unknown>[];
+  };
+  const cols = Array.isArray(r.columns) ? (r.columns as Array<{ name?: string }>) : [];
+  return {
+    id: num(r.id),
+    name: String(r.name ?? ""),
+    reportingPeriod: num(r.reportingperiod),
+    periodStart: r.reportingperiodstartdate ? String(r.reportingperiodstartdate) : null,
+    periodEnd: r.reportingperiodenddate ? String(r.reportingperiodenddate) : null,
+    loaded: Boolean(run.loaded),
+    loadError: run.load_error ? String(run.load_error) : null,
+    resultCount: num(r.result_count ?? run.rows?.length ?? 0),
+    columns: cols.map((c) => String(c.name ?? "")).filter(Boolean),
+    rows: Array.isArray(run.rows) ? run.rows : [],
+    ...(typeof r._warning === "string" && r._warning ? { _warning: r._warning } : {}),
+  };
+}
+
+/** Halo validates reporting-period dates against the full ISO form
+ *  (`2026-05-19T23:00:00.000Z`) and warns on a bare date, so normalise. */
+function toHaloIso(value: string): string {
+  const v = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `${v}T00:00:00.000Z`;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw new HaloApiError(400, `Invalid date: ${value}`);
+  return d.toISOString();
 }
 
 // ---------- Report Center: schema discovery ----------
