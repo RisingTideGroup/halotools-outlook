@@ -8,6 +8,15 @@ the dev → main promotion that carried the change.
 
 ### MCP server
 
+- `exploreSchema` gains `action: "lookup"`: without `lookup_id` it lists the
+  tenant's LOOKUP categories and the map of which table holds the label for
+  each coded column (status, request type, client, site, contact, agent, team,
+  SLA, category, charge rate, outcome); with `lookup_id` it returns that
+  category's codes and labels. `runSql` and `exploreSchema` now instruct the
+  agent to join those tables for labels instead of hard-coding `CASE WHEN`
+  values, which differ per tenant. `runSql` also instructs that computed
+  string columns be `CAST(... AS NVARCHAR(max))`, since the report engine does
+  not offer varchar columns as filters.
 - Every tool now accepts `fields` (return only the named properties, dot paths,
   applied inside list envelopes) and `schema_only` (the result's shape with
   types instead of values and array sizes), and every successful JSON result

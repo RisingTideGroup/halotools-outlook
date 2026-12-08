@@ -41,7 +41,7 @@ Inside each app, imports of HaloPSA client logic come from `@iusehalo/halo-api`.
 - Fluent stays in app workspaces; never depend on it from `packages/halo-api`.
 - All Halo API calls go through `packages/halo-api/src/api.ts::call`. Adds bearer auth, 401-retry-on-refresh, and network-failure messaging.
 - Components avoid persistent state. Tenant + tokens live in the `@iusehalo/halo-api` config module; per-user preferences live in app-specific defaults files.
-- HaloPSA SQL constraints (Report Center, Runbooks): no single-line comments, no trailing semicolons, one statement, no variables.
+- HaloPSA SQL constraints (Report Center, Runbooks): no single-line comments, no trailing semicolons, one statement, no variables. Computed string columns (`case when … then 'x' end`, concatenations, `coalesce(col, 'None')`) must be `CAST(... AS NVARCHAR(max))`: SQL Server types the literal as varchar and Halo's report engine omits varchar columns from `filterable_columns` (verified 2026-12-08); nvarchar ones are filterable.
 
 ## Common dev commands
 
@@ -106,6 +106,14 @@ Email-to-ticket threading uses RFC 5322 headers — no Halo custom fields, no ad
      (`reportingperiodstartdate`/`reportingperiodenddate`, full ISO, any other parameter
      name is ignored), 8 this week, 9 this month, 10 this quarter, 11 this year,
      12 tomorrow (verified 2026-12-08). `REPORTING_PERIODS` in `api.ts` is the map.
+  6. Coded columns decode by JOIN, never by hard-coded `CASE WHEN`: the labels are per
+     tenant. `CODE_LOOKUPS` in `packages/halo-api/src/api.ts` is the verified column → table
+     map (FAULTS.Status → TSTATUS.tstatusdesc, RequestTypeNew → REQUESTTYPE.rtdesc, Areaint →
+     AREA.aareadesc, Assignedtoint → UNAME.uname, TeamId → SECTIONDETAIL, Slaid → SLAHEAD,
+     categoryid2..5 → CATEGORYDETAIL) and the generic `LOOKUP` table (`fid` = category =
+     REST `lookupid`, `fcode`, `fvalue`, `finactive`; 17 charge rates, 21 ITIL types, 45
+     canned-text groups). `exploreSchema(action:'lookup')` exposes both. Only Halo-fixed
+     values (SLA states 'I'/'O', ITIL codes) may be hard-coded.
   Halo also reports partial failures on a 200 via `_warning` on the returned record — always surface it.
   If something breaks at runtime, try the alternates before assuming a deeper bug.
 - **`call()` auth classification is client-aware.** 401 always clears tokens and throws
