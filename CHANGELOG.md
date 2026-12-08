@@ -8,6 +8,18 @@ the dev → main promotion that carried the change.
 
 ### MCP server
 
+- `haloApiGet` / `haloApiRaw` shape their responses: `fields` returns only the
+  named properties (dot paths; applied to every element inside Halo's list
+  envelopes), `schema_only` returns the object's shape with types instead of
+  values and array sizes, and UI-only payload is trimmed by default (agent
+  language packs, avatar bytes, access-control rows everywhere; field metadata,
+  address book, nav layout, dashboards, templates on `/ClientCache`), listed
+  under `_trimmed` and restorable with `include_all`. Responses over 200 k
+  characters are cut with a note. Measured on a real tenant: `/Agent/me` with
+  details 13.2 MB → 24 KB, `/ClientCache` 5.4 MB → 580 KB (90 KB as schema).
+- A Report Center permission refusal ("Please contact the administrator" or a
+  403 on `/Report`) now carries a `hint` pointing at `listReports` +
+  `runSavedReport`.
 - New `runSavedReport` tool runs an existing Report Center report by id
   through `GET /Report/{id}?loadreport=true`, with a reporting-period preset
   (today … last_12_months, all_time) or a custom date range. It is a plain

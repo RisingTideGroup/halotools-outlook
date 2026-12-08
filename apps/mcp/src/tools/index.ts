@@ -267,12 +267,28 @@ export interface ToolErrorReport {
   status?: number;
   message: string;
   halo?: unknown;
+  /** What to do instead, for refusals we recognise. */
+  hint?: string;
 }
 
 const HALO_BODY_LIMIT = 4000;
 
+/** Halo refuses ad hoc SQL on POST /Report for agents without the
+ *  report-writer permission with a 400 "Please contact the administrator"
+ *  (or a 403). Tell the agent the read path instead of letting it retry. */
+const REPORT_PERMISSION_HINT =
+  "This needs Halo's report-writer permission, which this agent does not have. Saved reports still run for anyone who can see them: call listReports, then runSavedReport with the report id.";
+
+function hintFor(status: number | undefined, path: string | undefined, message: string): string | undefined {
+  if (!path || !/^\/Report(\?|\/|$)/i.test(path)) return undefined;
+  if (status === 403 || (status === 400 && /contact the administrator|permission|not authori[sz]ed/i.test(message))) {
+    return REPORT_PERMISSION_HINT;
+  }
+  return undefined;
+}
+
 export function describeToolError(err: unknown): ToolErrorReport {
-  const e = err as { name?: string; message?: string; status?: number; body?: string };
+  const e = err as { name?: string; message?: string; status?: number; body?: string; path?: string };
   if (e && e.name === "HaloApiError") {
     const raw = typeof e.body === "string" ? e.body : "";
     let halo: unknown = raw.length > HALO_BODY_LIMIT ? `${raw.slice(0, HALO_BODY_LIMIT)}…` : raw;
@@ -291,7 +307,8 @@ export function describeToolError(err: unknown): ToolErrorReport {
     } catch {
       if (raw) message = raw.length > 500 ? `${raw.slice(0, 500)}…` : raw;
     }
-    return { error: "halo_api_error", status: e.status, message, halo };
+    const hint = hintFor(e.status, e.path, message);
+    return { error: "halo_api_error", status: e.status, message, halo, ...(hint ? { hint } : {}) };
   }
   if (e && e.name === "NotAuthenticatedError") {
     return {
