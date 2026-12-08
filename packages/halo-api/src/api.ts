@@ -985,15 +985,29 @@ export async function uploadInlineImage(
   form.append("image_upload_id", "0");
   form.append("image_upload_key", "");
 
-  const res = await fetch(`${base}/api/attachment/image`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-    body: form,
-  });
+  // Traced like every call() request so the diagnostics report shows the
+  // upload and its status (never the token or the bytes).
+  const started = Date.now();
+  const ts = new Date().toISOString();
+  const tracePath = `/api/attachment/image?ticket_id=${ticketId ?? 0}`;
+  let res: Response;
+  try {
+    res = await fetch(`${base}/api/attachment/image`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+  } catch (e) {
+    traceRequest({ ts, method: "POST", path: tracePath, status: 0, ms: Date.now() - started, error: (e as Error).message });
+    throw e;
+  }
   if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    traceRequest({ ts, method: "POST", path: tracePath, status: res.status, ms: Date.now() - started, error: body.slice(0, 300) });
     throw new Error(`Halo /api/attachment/image returned ${res.status}`);
   }
   const json = (await res.json()) as { link?: string };
+  traceRequest({ ts, method: "POST", path: tracePath, status: res.status, ms: Date.now() - started, count: json.link ? 1 : 0 });
   if (!json.link) throw new Error("Halo /api/attachment/image returned no link");
   return json.link;
 }

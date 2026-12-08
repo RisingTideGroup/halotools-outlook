@@ -9,6 +9,8 @@ import {
   uploadInlineImage,
   imageBase64ToBlob,
 } from "@iusehalo/halo-api";
+import { logEvent } from "./diagnostics";
+import { inlinePartsFromEmlBase64, normaliseContentId } from "./mime";
 
 /**
  * Install the storage adapter @iusehalo/halo-api uses for tenant config + tokens.
@@ -302,6 +304,21 @@ export async function fetchAllAttachments(
   return { attachments, errors };
 }
 
+export interface InlineImageResolution {
+  html: string;
+  /** Distinct cid: references found in the body. */
+  found: number;
+  /** References now pointing at a Halo-hosted image. */
+  resolved: number;
+  /** References left as cid: (no bytes, or the upload failed) — these render broken in Halo. */
+  unresolved: number;
+}
+
+// src=cid:… in any quoting style Outlook or another client may emit.
+const CID_SRC_RE = /src=(["']?)cid:([^"'\s>]+)\1/gi;
+
+type CidBytes = { base64: string; contentType: string };
+
 /**
  * Replace cid: image references in an HTML body with Halo-hosted image URLs.
  *
@@ -313,87 +330,130 @@ export async function fetchAllAttachments(
  * editor does on paste. This keeps the image bytes OUT of the action note
  * (which would bloat Halo's busiest table) while still rendering inline.
  * References that can't be resolved or uploaded are left unchanged so a single
- * missing image never breaks the rest of the body.
+ * missing image never breaks the rest of the body; the counts in the result
+ * let the caller warn the user instead of failing silently.
  *
- * `ticketId` (when known) links the uploaded image to the ticket. Two byte
- * resolution paths:
- *  1. Synchronous — item.attachments (classic desktop Outlook Win/Mac).
- *  2. REST fallback — getCallbackTokenAsync + Outlook REST API, for OWA and
- *     New Outlook for Windows where inline attachments aren't surfaced
- *     synchronously.
+ * `ticketId` (when known) links the uploaded image to the ticket. Byte
+ * resolution paths, tried in order until every cid has bytes:
+ *  1. item.attachments entries that carry a contentId (classic desktop Outlook
+ *     lists inline images here).
+ *  2. The message exported as .eml (`getAsFileAsync`, Mailbox 1.14): its
+ *     Content-ID parts. Pass `emlBase64` when the caller already exported it
+ *     for the .eml attachment so the message isn't exported twice. This is the
+ *     working path on Outlook on the web and new Outlook, whose attachment
+ *     list doesn't surface inline images.
+ *  3. Outlook REST via a callback token. Microsoft has turned legacy callback
+ *     tokens off across Microsoft 365, so this only still works on-premises;
+ *     kept as the last resort.
+ * Every stage writes to the diagnostics log under source "inline-images".
  */
-export async function resolveInlineCidImages(html: string, ticketId?: number): Promise<string> {
+export async function resolveInlineCidImages(
+  html: string,
+  ticketId?: number,
+  opts: { emlBase64?: string } = {},
+): Promise<InlineImageResolution> {
   const cids = new Set<string>();
-  const cidRe = /src="cid:([^"]+)"/gi;
   let m: RegExpExecArray | null;
-  while ((m = cidRe.exec(html)) !== null) {
-    cids.add(m[1]);
-  }
-  if (cids.size === 0) return html;
+  CID_SRC_RE.lastIndex = 0;
+  while ((m = CID_SRC_RE.exec(html)) !== null) cids.add(normaliseContentId(m[2]));
+  if (cids.size === 0) return { html, found: 0, resolved: 0, unresolved: 0 };
 
-  // Normalise CID strings: strip angle brackets, lowercase.
-  // Office.js sometimes returns "<image002.png@01DC...>" while the HTML has no brackets.
-  const normalise = (id: string) => id.replace(/^<|>$/g, "").toLowerCase();
+  const log = (level: "info" | "warn" | "error", message: string, data?: Record<string, unknown>) =>
+    logEvent(level, "inline-images", message, data);
+  const missing = () => [...cids].filter((c) => !contentMap.has(c));
+  const contentMap = new Map<string, CidBytes>();
 
-  // Resolve each cid to its raw bytes (base64 + content type).
-  // Path 1: synchronous attachment list — available in classic desktop Outlook.
-  // OWA and New Outlook return [] here even for emails with inline images;
-  // in that case we fall through to the REST path below.
-  const attsWithCid = listAttachments().filter((a) => !!a.contentId);
-
-  let contentMap: Map<string, { base64: string; contentType: string }>;
-
+  // Path 1: item.attachments with a contentId.
+  const allAtts = listAttachments();
+  const attsWithCid = allAtts.filter((a) => !!a.contentId);
+  log("info", "cid references found", {
+    found: cids.size,
+    attachments: allAtts.length,
+    withContentId: attsWithCid.length,
+    emlProvided: !!opts.emlBase64,
+  });
   if (attsWithCid.length > 0) {
-    const resolved = await Promise.all(
-      [...cids].map(
-        async (cid): Promise<[string, { base64: string; contentType: string } | null]> => {
-          const att = attsWithCid.find(
-            (a) => normalise(a.contentId!) === normalise(cid),
-          );
-          if (!att) return [normalise(cid), null];
-          try {
-            const fetched = await fetchAttachmentContent(att);
-            return [normalise(cid), { base64: fetched.base64, contentType: fetched.contentType }];
-          } catch {
-            return [normalise(cid), null];
-          }
-        },
-      ),
+    await Promise.all(
+      [...cids].map(async (cid) => {
+        const att = attsWithCid.find((a) => normaliseContentId(a.contentId!) === cid);
+        if (!att) return;
+        try {
+          const fetched = await fetchAttachmentContent(att);
+          contentMap.set(cid, { base64: fetched.base64, contentType: fetched.contentType });
+        } catch (e) {
+          log("warn", "attachment read failed", { cid, error: (e as Error).message });
+        }
+      }),
     );
-    contentMap = new Map(
-      resolved.filter(
-        (r): r is [string, { base64: string; contentType: string }] => r[1] !== null,
-      ),
-    );
-  } else {
-    // Path 2: OWA / New Outlook for Windows — item.attachments is empty even
-    // when the email has inline images. Fetch via Outlook REST API instead.
-    contentMap = await fetchCidMapViaRest(normalise);
+    log("info", "path 1 (item.attachments)", { resolved: contentMap.size });
   }
 
-  if (contentMap.size === 0) return html;
+  // Path 2: Content-ID parts of the exported .eml.
+  if (missing().length > 0) {
+    const eml = opts.emlBase64 ?? (await getMessageAsEml())?.base64;
+    if (!eml) {
+      log("warn", "path 2 (.eml) unavailable: host can't export the message");
+    } else {
+      try {
+        const parts = inlinePartsFromEmlBase64(eml);
+        for (const cid of missing()) {
+          const part = parts.find((p) => p.contentId === cid);
+          if (part) contentMap.set(cid, { base64: part.base64, contentType: part.contentType });
+        }
+        log("info", "path 2 (.eml)", {
+          partsWithContentId: parts.length,
+          resolved: contentMap.size,
+        });
+      } catch (e) {
+        log("warn", "path 2 (.eml) parse failed", { error: (e as Error).message });
+      }
+    }
+  }
 
-  // Upload each image to Halo and map cid → returned link. Fail-soft per image:
-  // an upload failure leaves that cid ref unchanged rather than breaking the body.
+  // Path 3: legacy Outlook REST (callback token).
+  if (missing().length > 0) {
+    const viaRest = await fetchCidMapViaRest(normaliseContentId);
+    for (const cid of missing()) {
+      const hit = viaRest.get(cid);
+      if (hit) contentMap.set(cid, hit);
+    }
+    log("info", "path 3 (REST)", { restEntries: viaRest.size, resolved: contentMap.size });
+  }
+
+  // Upload each resolved image to Halo and map cid → returned link. Fail-soft
+  // per image: an upload failure leaves that cid unchanged rather than
+  // breaking the body.
   const linkMap = new Map<string, string>();
   await Promise.all(
     [...contentMap.entries()].map(async ([cid, { base64, contentType }]) => {
       try {
         const blob = imageBase64ToBlob(base64, contentType);
         linkMap.set(cid, await uploadInlineImage(blob, ticketId));
-      } catch {
-        /* leave this cid unresolved */
+      } catch (e) {
+        log("warn", "upload to Halo failed", { cid, contentType, error: (e as Error).message });
       }
     }),
   );
 
-  if (linkMap.size === 0) return html;
-
-  // Keys are normalised; direct lookup avoids repeated iteration.
-  return html.replace(/src="cid:([^"]+)"/gi, (match, cid: string) => {
-    const link = linkMap.get(normalise(cid));
-    return link ? `src="${link}"` : match;
+  const result: InlineImageResolution = {
+    html,
+    found: cids.size,
+    resolved: linkMap.size,
+    unresolved: cids.size - linkMap.size,
+  };
+  if (linkMap.size > 0) {
+    result.html = html.replace(CID_SRC_RE, (match, _q: string, cid: string) => {
+      const link = linkMap.get(normaliseContentId(cid));
+      return link ? `src="${link}"` : match;
+    });
+  }
+  log(result.unresolved > 0 ? "warn" : "info", "inline images done", {
+    found: result.found,
+    resolved: result.resolved,
+    unresolved: result.unresolved,
+    ticketId: ticketId ?? null,
   });
+  return result;
 }
 
 // ---------- Whole-message export (.eml) ----------
