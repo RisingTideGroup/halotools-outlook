@@ -9,12 +9,14 @@ import {
   Combobox,
   Option,
   Switch,
+  Radio,
+  RadioGroup,
   Divider,
   Spinner,
 } from "@fluentui/react-components";
 import { ArrowLeft24Regular } from "@fluentui/react-icons";
 import { getConfig } from "@iusehalo/halo-api";
-import { getDefaults, setDefaults } from "../lib/defaults";
+import { getDefaults, setDefaults, type EnvelopePosition } from "../lib/defaults";
 import { buildDiagnosticsReport } from "../lib/diagnostics";
 import {
   listTicketTypes,
@@ -134,6 +136,9 @@ export function SettingsScreen({ onClose, onSignOut, onReconfigure }: Props) {
   );
   const [includeInlineImages, setIncludeInlineImages] = useState<boolean>(
     initialDefaults.includeInlineImages ?? true,
+  );
+  const [envelopePosition, setEnvelopePosition] = useState<EnvelopePosition>(
+    initialDefaults.envelopePosition ?? "below",
   );
   const [apiTrace, setApiTrace] = useState<boolean>(initialDefaults.apiTrace ?? false);
   const [composeCache, setComposeCache] = useState<boolean>(initialDefaults.composeCacheEnabled !== false);
@@ -258,6 +263,7 @@ export function SettingsScreen({ onClose, onSignOut, onReconfigure }: Props) {
         includeAttachmentsByDefault: includeAttach,
         autoLogRepliesToTickets: autoLogReplies,
         includeInlineImages,
+        envelopePosition,
         apiTrace,
         composeCacheEnabled: composeCache,
       });
@@ -361,6 +367,21 @@ export function SettingsScreen({ onClose, onSignOut, onReconfigure }: Props) {
           Uploads images embedded in the email body (signatures, pasted screenshots) to
           Halo and links them inline on the logged action. When off, embedded images are
           omitted from the logged note.
+        </Text>
+
+        <Field label="Email header position">
+          <RadioGroup
+            value={envelopePosition}
+            onChange={(_, d) => setEnvelopePosition(d.value as EnvelopePosition)}
+          >
+            <Radio value="below" label="Below the message" />
+            <Radio value="above" label="Above the message" />
+          </RadioGroup>
+        </Field>
+        <Text className={styles.meta}>
+          Where the From / To / Subject block goes in the logged note. Below keeps the
+          message text first in Halo's ticket and action previews; above reads like an
+          email client. Applies to appends, created tickets and log-on-send.
         </Text>
 
         <Switch

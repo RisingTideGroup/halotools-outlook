@@ -764,9 +764,21 @@
 
   // Defensive wrappers: any failure returns the body untouched so the send
   // is never blocked by the footer.
-  function appendEnvelopeHtml(bodyHtml, ctx) {
+  // `position` mirrors the pane's envelopePosition default: "above" puts the
+  // envelope first (inside <body> when the HTML still has one), anything else
+  // trails it below the message.
+  function appendEnvelopeHtml(bodyHtml, ctx, position) {
     try {
       var body = bodyHtml || "";
+      if (position === "above") {
+        var header = buildEnvelopeHtml(ctx) + ENVELOPE_RULE_HTML;
+        var open = /<body[^>]*>/i.exec(body);
+        if (open) {
+          var at = open.index + open[0].length;
+          return body.slice(0, at) + header + body.slice(at);
+        }
+        return header + body;
+      }
       var footer = ENVELOPE_RULE_HTML + buildEnvelopeHtml(ctx);
       var close = body.search(/<\/body\s*>/i);
       if (close >= 0) return body.slice(0, close) + footer + body.slice(close);
@@ -774,8 +786,12 @@
     }
     catch (e) { return bodyHtml || ""; }
   }
-  function appendEnvelopeText(bodyText, ctx) {
-    try { return String(bodyText || "").replace(/\s+$/, "") + ENVELOPE_RULE_TEXT + buildEnvelopeText(ctx); }
+  function appendEnvelopeText(bodyText, ctx, position) {
+    try {
+      var text = String(bodyText || "").replace(/\s+$/, "");
+      if (position === "above") return buildEnvelopeText(ctx) + ENVELOPE_RULE_TEXT + text.replace(/^\s+/, "");
+      return text + ENVELOPE_RULE_TEXT + buildEnvelopeText(ctx);
+    }
     catch (e) { return bodyText || ""; }
   }
 
@@ -820,8 +836,9 @@
     var cleanedBody = sanitizeOutlookHtml(data.body || "");
     var topHtml = stripSignature(extractTopReply(cleanedBody), agent.signature);
     var envelope = outboundEnvelope(data, who.name, who.email);
-    var noteHtml = appendEnvelopeHtml(topHtml, envelope);
-    var notePlain = appendEnvelopeText(htmlToText(topHtml), envelope);
+    var envelopePosition = getDefaults().envelopePosition;
+    var noteHtml = appendEnvelopeHtml(topHtml, envelope, envelopePosition);
+    var notePlain = appendEnvelopeText(htmlToText(topHtml), envelope, envelopePosition);
     var fields = {
       outcome_id: 0,
       // Outbound by construction (on-send fires while the agent is sending).

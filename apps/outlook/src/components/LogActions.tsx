@@ -576,8 +576,8 @@ function AppendDialog({
         _isuserupdate: !isOutgoing,
         // Halo's convention: note carries plain text, note_html carries the
         // matching HTML. Both required.
-        note: appendEnvelopeText(notePlain, email),
-        note_html: appendEnvelopeHtml(noteHtml, email),
+        note: appendEnvelopeText(notePlain, email, getDefaults().envelopePosition),
+        note_html: appendEnvelopeHtml(noteHtml, email, getDefaults().envelopePosition),
         hiddenfromuser: internalNote,
         // actionhide is the literal Halo column the Email tab filters on:
         // `emailto IS NOT NULL AND actionhide <> 1`. Set explicitly — Halo
@@ -990,8 +990,9 @@ function CreateDialog({
       // emailbody_html below keeps the full thread.
       let topHtml = extractTopReply(html);
       if (isOutgoing) topHtml = stripAgentSignature(topHtml);
-      const detailsHtml = appendEnvelopeHtml(topHtml, email);
-      const detailsPlain = appendEnvelopeText(htmlToText(topHtml), email);
+      const envelopePosition = getDefaults().envelopePosition;
+      const detailsHtml = appendEnvelopeHtml(topHtml, email, envelopePosition);
+      const detailsPlain = appendEnvelopeText(htmlToText(topHtml), email, envelopePosition);
       const agent = getCachedClientCache()?.agent;
       const recipients = recipientFields(email, isOutgoing);
       const ticket = await createTicket({
