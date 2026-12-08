@@ -88,8 +88,17 @@ export function registerRunSql(server: McpServer): void {
     },
     async ({ sql, save }) => {
       const res = await runReportSql(sql, save ? { save } : undefined);
+      const trimmed = trimRunSqlResponse(res);
+      const loadErrors = (Array.isArray(trimmed) ? trimmed : [trimmed])
+        .map((r) => (r && typeof r === "object" ? (r as { load_error?: unknown }).load_error : undefined))
+        .filter((e): e is string => typeof e === "string" && e.length > 0);
       return {
-        content: [{ type: "text", text: JSON.stringify(trimRunSqlResponse(res), null, 2) }],
+        // A report that Halo accepted (HTTP 200) but could not run comes back
+        // with `loaded: false` + `load_error` (SQL syntax, missing column,
+        // report permissions). Flag it as a tool error so the agent reads the
+        // message instead of treating an empty row set as a real answer.
+        ...(loadErrors.length ? { isError: true } : {}),
+        content: [{ type: "text", text: JSON.stringify(trimmed, null, 2) }],
       };
     },
   );
@@ -102,7 +111,10 @@ export function registerRunSql(server: McpServer): void {
  * any non-trivial result set.
  *
  * Drop everything except `report`, and drop `report.table_html` within that.
- * Preserves the array shape for batch queries.
+ * Preserves the array shape for batch queries. A response with no `report`
+ * object at all is passed through untouched (minus any table_html) so Halo's
+ * own message — e.g. a permissions refusal — reaches the agent instead of
+ * `null`.
  */
 function trimRunSqlResponse(res: unknown): unknown {
   if (Array.isArray(res)) return res.map(trimOne);
@@ -111,8 +123,11 @@ function trimRunSqlResponse(res: unknown): unknown {
 
 function trimOne(item: unknown): unknown {
   if (!item || typeof item !== "object") return item;
-  const report = (item as Record<string, unknown>).report;
-  if (!report || typeof report !== "object") return null;
+  const { report, table_html: _dropOuter, ...outer } = item as Record<string, unknown> & {
+    report?: unknown;
+    table_html?: unknown;
+  };
+  if (!report || typeof report !== "object") return outer;
   const { table_html: _drop, ...rest } = report as Record<string, unknown> & {
     table_html?: unknown;
   };
