@@ -5,6 +5,8 @@ import { storage } from "@iusehalo/halo-api";
 
 const KEY = "halo.defaults.v1";
 
+export type EnvelopePosition = "below" | "above";
+
 export interface UserDefaults {
   /** Default ticket type ID to use on Create */
   defaultTicketTypeId?: number;
@@ -19,6 +21,11 @@ export interface UserDefaults {
   /** Upload + inline-render images embedded in the email when logging.
    *  Treated as on when undefined. */
   includeInlineImages?: boolean;
+  /** Where the email envelope block (direction/date, From, To, Cc, Subject)
+   *  goes in the logged note: "below" the message (default — Halo's list
+   *  previews keep showing the message text first) or "above" it. Read by the
+   *  pane and by the on-send handler (launchevent.js) via roamingSettings. */
+  envelopePosition?: EnvelopePosition;
   /** Diagnostics flag: record every HaloPSA API request (path, status, count,
    *  timing — never the token) in the diagnostic log. Off by default. */
   apiTrace?: boolean;

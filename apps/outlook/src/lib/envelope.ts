@@ -1,9 +1,10 @@
-// Email envelope footer — the header rows (direction/date, From, To, Cc,
-// Subject) appended BELOW the message body when an email is logged to Halo.
+// Email envelope — the header rows (direction/date, From, To, Cc, Subject)
+// placed below or above the message body when an email is logged to Halo.
 //
-// Why append, not prepend: Halo's ticket list and action previews show the
-// first characters of `note`, so the message itself must stay on top. The
-// envelope trails behind a thin rule.
+// Default is below: Halo's ticket list and action previews show the first
+// characters of `note`, so the message itself stays on top and the envelope
+// trails behind a thin rule. The `envelopePosition` user default flips it
+// above for teams that want the headers first, email-client style.
 //
 // Why a <table> with inline styles: Halo's note renderer strips classes and
 // some style attributes inconsistently between versions. A plain bordered-0
@@ -13,6 +14,7 @@
 
 import { escapeHtml } from "./html";
 import type { EmailAddress, EmailContext } from "./office";
+import type { EnvelopePosition } from "./defaults";
 
 const LABEL_STYLE =
   "padding:2px 10px 2px 0;color:#707070;font-weight:600;white-space:nowrap;vertical-align:top;";
@@ -101,12 +103,26 @@ export function buildEnvelopeText(ctx: EmailContext): string {
     .join("\n");
 }
 
-/** Body first, thin rule, then the envelope. Empty body still gets the envelope.
+/** Body and envelope separated by a thin rule, envelope below (default) or
+ *  above per `position`. Empty body still gets the envelope.
  *  Outlook's body.getAsync(Html) hands back a whole document; if the body still
- *  carries its `</body>` wrapper the footer goes inside it, not after `</html>`
- *  where a document-mode renderer could drop it. */
-export function appendEnvelopeHtml(bodyHtml: string, ctx: EmailContext): string {
+ *  carries its `<body>`/`</body>` wrapper the envelope goes inside it, not
+ *  outside `<html>` where a document-mode renderer could drop it. */
+export function appendEnvelopeHtml(
+  bodyHtml: string,
+  ctx: EmailContext,
+  position: EnvelopePosition = "below",
+): string {
   const body = bodyHtml ?? "";
+  if (position === "above") {
+    const header = `${buildEnvelopeHtml(ctx)}${RULE_HTML}`;
+    const open = /<body[^>]*>/i.exec(body);
+    if (open) {
+      const at = open.index + open[0].length;
+      return `${body.slice(0, at)}${header}${body.slice(at)}`;
+    }
+    return `${header}${body}`;
+  }
   const footer = `${RULE_HTML}${buildEnvelopeHtml(ctx)}`;
   const close = body.search(/<\/body\s*>/i);
   if (close >= 0) return `${body.slice(0, close)}${footer}${body.slice(close)}`;
@@ -114,6 +130,12 @@ export function appendEnvelopeHtml(bodyHtml: string, ctx: EmailContext): string 
 }
 
 /** Plain-text twin of appendEnvelopeHtml. */
-export function appendEnvelopeText(bodyText: string, ctx: EmailContext): string {
-  return `${(bodyText ?? "").replace(/\s+$/, "")}${RULE_TEXT}${buildEnvelopeText(ctx)}`;
+export function appendEnvelopeText(
+  bodyText: string,
+  ctx: EmailContext,
+  position: EnvelopePosition = "below",
+): string {
+  const text = (bodyText ?? "").replace(/\s+$/, "");
+  if (position === "above") return `${buildEnvelopeText(ctx)}${RULE_TEXT}${text.replace(/^\s+/, "")}`;
+  return `${text}${RULE_TEXT}${buildEnvelopeText(ctx)}`;
 }
