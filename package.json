@@ -12,7 +12,8 @@
   ],
   "scripts": {
     "dev": "npm -w halo-outlook-addin run dev",
-    "build": "npm -w @iusehalo/halo-api run build && npm -w halo-outlook-addin run build && npm -w halo-teams-app run build && npm -w halo-mcp-server run build",
+    "build": "npm run build:changelog && npm -w @iusehalo/halo-api run build && npm -w halo-outlook-addin run build && npm -w halo-teams-app run build && npm -w halo-mcp-server run build",
+    "build:changelog": "node scripts/build-changelog.mjs",
     "build:outlook": "npm -w @iusehalo/halo-api run build && npm -w halo-outlook-addin run build",
     "build:teams": "npm -w @iusehalo/halo-api run build && npm -w halo-teams-app run build",
     "build:mcp": "npm -w @iusehalo/halo-api run build && npm -w halo-mcp-server run build",

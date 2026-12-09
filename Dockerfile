@@ -17,8 +17,8 @@ RUN npm ci || npm install
 # Now the rest of the source — keeps the dep install layer cacheable.
 COPY . .
 
-# Builds in order: halo-api → outlook → teams → mcp.
-RUN npm run build:outlook && npm run build:teams && npm run build:mcp
+# Builds in order: changelog page → halo-api → outlook → teams → mcp.
+RUN npm run build:changelog && npm run build:outlook && npm run build:teams && npm run build:mcp
 
 # MCP production deps (omit dev) for the runtime stage. We do a second
 # workspace-aware install with --omit=dev so the runtime image carries only
@@ -49,6 +49,8 @@ COPY landing/index.html /usr/share/nginx/html/index.html
 COPY landing/favicon.png /usr/share/nginx/html/favicon.png
 COPY landing/favicon.png /usr/share/nginx/html/favicon.ico
 COPY landing/mcp-setup /usr/share/nginx/html/mcp-setup
+# "What's new" page rendered from CHANGELOG.md in the build stage.
+COPY --from=build /app/landing/changelog /usr/share/nginx/html/changelog
 COPY nginx.conf /etc/nginx/http.d/default.conf
 
 # MCP runtime: halo-api dist + mcp dist + the hoisted production node_modules.
