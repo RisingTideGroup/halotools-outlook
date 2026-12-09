@@ -50,8 +50,11 @@ function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+/** Anchor id from heading text. Callers pass the raw Markdown heading, never
+ *  HTML; everything but letters and digits collapses to "-", so no markup can
+ *  survive into an id attribute. */
 function slug(s) {
-  return s.toLowerCase().replace(/<[^>]+>/g, "").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
 /** Rewrite a Markdown link target relative to the source file. */
@@ -89,13 +92,22 @@ function render(md, sourceFile) {
   const toc = [];
   let title = "";
   let para = [];
+  let introText = ""; // first paragraph as plain text, for <meta name="description">
   let list = null; // { ordered, items: [{ text: [], children: [] }] }
   let table = null; // { header: [], rows: [] }
   let code = null; // { lang, lines }
   let i = 0;
 
   const flushPara = () => {
-    if (para.length) out.push(`<p>${inline(para.join(" "), sourceFile)}</p>`);
+    if (para.length) {
+      const raw = para.join(" ");
+      if (!introText) {
+        // Plain text straight from the Markdown source (links → label,
+        // emphasis and code markers dropped); never derived from HTML.
+        introText = raw.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "");
+      }
+      out.push(`<p>${inline(raw, sourceFile)}</p>`);
+    }
     para = [];
   };
   const renderList = (l) =>
@@ -204,7 +216,7 @@ function render(md, sourceFile) {
   }
   if (code) out.push(`<pre><code>${escapeHtml(code.lines.join("\n"))}</code></pre>`);
   flushAll();
-  return { title, html: out.join("\n"), toc };
+  return { title, html: out.join("\n"), toc, introText };
 }
 
 // ---------------------------------------------------------------- Layout
@@ -303,14 +315,14 @@ const written = [];
 for (const [file, route] of Object.entries(ROUTES)) {
   const abs = path.join(root, file);
   if (!existsSync(abs)) continue; // generated pages have no source
-  const { title, html, toc } = render(readFileSync(abs, "utf8"), file);
+  const { title, html, toc, introText } = render(readFileSync(abs, "utf8"), file);
   const isChangelog = route === "/changelog/";
   // The first paragraph of a doc is its intro; the changelog's intro is its
   // own first paragraph too (dates, promotion convention).
   const introMatch = /^<p>([\s\S]*?)<\/p>\n?/.exec(html);
   const intro = introMatch ? introMatch[1] : "";
   const body = introMatch ? html.slice(introMatch[0].length) : html;
-  const desc = intro.replace(/<[^>]+>/g, "").slice(0, 160);
+  const desc = introText.slice(0, 160);
   written.push(
     write(route, page({ route, title: isChangelog ? "What's new" : title, description: desc, intro, body, toc: isChangelog ? [] : toc, extraClass: isChangelog ? "changelog" : "" })),
   );
