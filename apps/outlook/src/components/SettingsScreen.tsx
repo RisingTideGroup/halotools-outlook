@@ -582,6 +582,10 @@ export function SettingsScreen({ onClose, onSignOut, onReconfigure }: Props) {
             }
           })()}
           {" · " + window.location.host}
+          {" · "}
+          <a href="/changelog/" target="_blank" rel="noopener noreferrer">
+            What's new
+          </a>
         </Text>
       </div>
     </div>

@@ -16,3 +16,6 @@ tsconfig.tsbuildinfo
 
 # Dev-only Outlook manifest bundle (generated, not committed)
 apps/outlook/public/manifest.dev.zip
+
+# Rendered from CHANGELOG.md by scripts/build-changelog.mjs at build time
+landing/changelog/
