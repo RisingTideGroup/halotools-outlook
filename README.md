@@ -27,7 +27,7 @@ The below details are for security review or self-hosting only.
 - **Append email to ticket** — HTML body, attachments, internal-note toggle, time entry (minutes)
 - **Create ticket from email** — HTML body, ticket type picker, attachments, dedup warning when thread match exists
 - **Smart button emphasis** — Append is primary when a thread match is present, Create otherwise
-- Settings screen — default ticket type, default action outcome, attachments-by-default, auto-log replies on send, inline images, email header position, diagnostics. Every setting is documented in [docs/outlook-settings.md](docs/outlook-settings.md); user-visible changes are in [CHANGELOG.md](CHANGELOG.md), rendered at build time (`npm run build:changelog`) into the "What's new" page served at `/changelog/`.
+- Settings screen — default ticket type, default action outcome, attachments-by-default, auto-log replies on send, inline images, email header position, diagnostics. Every setting is documented in [docs/outlook-settings.md](docs/outlook-settings.md); user-visible changes are in [CHANGELOG.md](CHANGELOG.md). `npm run build:site` renders both, plus [docs/mcp-server.md](docs/mcp-server.md) and a tool reference generated from the MCP build, into the docs site served at `/docs/` and `/changelog/`.
 - **CORS / network failure detection** — surfaces "likely a CORS misconfig" hint instead of cryptic fetch errors
 - **Refresh button** on the dashboard for manual re-resolution
 - Code-split bundle (Dashboard loads lazy after auth)

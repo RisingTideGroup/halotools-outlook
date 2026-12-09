@@ -76,9 +76,11 @@ the dev → main promotion that carried the change.
 
 - [Settings reference](docs/outlook-settings.md) for the Outlook add-in and
   this changelog. (#139)
-- This changelog is rendered into a **What's new** page served at
-  `/changelog/` on every production build, linked from the landing page, the
-  MCP setup page and the add-in's Settings pane.
+- Documentation is served on the site: `/docs/` with the Outlook settings
+  reference, an MCP server user guide and a tool reference generated from the
+  server build, plus this changelog at `/changelog/`. Rendered from the repo
+  Markdown on every production build; linked from the landing page header and
+  footer, the setup pages and the add-in's Settings pane. (#145, #146)
 
 ## 2026-12-07
 
