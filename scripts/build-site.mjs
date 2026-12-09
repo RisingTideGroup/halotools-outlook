@@ -354,7 +354,7 @@ ${items
       .map(([k, p]) => {
         const type = p.type ?? (p.enum ? "enum" : p.anyOf ? "one of" : "object");
         const detail = p.enum ? ` (${p.enum.map((e) => `<code>${escapeHtml(String(e))}</code>`).join(", ")})` : "";
-        const desc = escapeHtml((p.description ?? "").split(/(?<=\.)\s/)[0]);
+        const desc = inline((p.description ?? "").split(/(?<=\.)\s/)[0], "docs/mcp-tools.md");
         return `<tr><td><code>${escapeHtml(k)}</code>${required.has(k) ? " <span class=\"badge\">required</span>" : ""}</td><td>${escapeHtml(String(type))}${detail}</td><td>${desc}</td></tr>`;
       })
       .join("");
