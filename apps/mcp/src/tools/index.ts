@@ -142,7 +142,7 @@ interface ToolMetadata {
 
 const TOOL_METADATA: Record<string, ToolMetadata> = {
   // Operational
-  whoAmI: { title: "Me: Signed-in agent and permissions", readOnly: true },
+  whoAmI: { title: "Account: Signed-in agent and permissions", readOnly: true },
   findContact: { title: "Contact: Find by email", readOnly: true },
   listOpenTickets: { title: "Tickets: List open for client/user", readOnly: true },
   searchTickets: { title: "Tickets: Free-text search", readOnly: true },

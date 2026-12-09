@@ -583,6 +583,10 @@ export function SettingsScreen({ onClose, onSignOut, onReconfigure }: Props) {
           })()}
           {" · " + window.location.host}
           {" · "}
+          <a href="/docs/outlook-settings/" target="_blank" rel="noopener noreferrer">
+            Settings guide
+          </a>
+          {" · "}
           <a href="/changelog/" target="_blank" rel="noopener noreferrer">
             What's new
           </a>

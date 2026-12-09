@@ -58,10 +58,17 @@
       header img { width: 36px; height: 36px; border-radius: 50%; }
       header .wordmark { font-size: 18px; font-weight: 700; }
       header .by {
-        margin-left: auto;
         font-size: 13px;
         color: var(--ink-3);
       }
+      header nav { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
+      header nav a {
+        padding: 6px 10px;
+        border-radius: 8px;
+        font-size: 14px;
+        color: var(--ink-2);
+      }
+      header nav a:hover { background: #fff; text-decoration: none; }
 
       .hero {
         max-width: 1080px;
@@ -289,6 +296,12 @@
         by
         <a href="https://risingtidegroup.net" target="_blank" rel="noopener noreferrer">Rising Tide</a>
       </span>
+      <nav>
+        <a href="/outlook/setup/">Outlook setup</a>
+        <a href="/mcp-setup/">MCP setup</a>
+        <a href="/docs/">Docs</a>
+        <a href="/changelog/">What's new</a>
+      </nav>
     </header>
 
     <div class="hero">
@@ -420,23 +433,24 @@
           <span class="tag">What's exposed today</span>
           <h3>Database access + KPI tools</h3>
           <p>
-            <strong>The killer tool: <code>runSql</code></strong> —
-            direct SELECT against Halo's database via Report Center, so the
-            agent can write whatever query the question demands instead of
-            being limited to canned endpoints. Includes
-            <code>listReports</code> to reuse an MSP's saved reports.<br/><br/>
+            <strong>Reports for everyone:</strong> <code>runReport</code> runs
+            any saved Report Center report under the agent's own Halo access,
+            with period presets or a custom range. <strong>SQL for report
+            writers:</strong> <code>runSql</code> and
+            <code>exploreSchema</code> write queries on the fly against Halo's
+            database.<br/><br/>
             <strong>Canned KPIs</strong> for one-shot answers:
-            <code>getMrrSnapshot</code>,
-            <code>getTechnicianUtilizationSnapshot</code>,
-            <code>getRevenuePerTechSnapshot</code>,
-            <code>getMrrPerSeatSnapshot</code>,
-            <code>getMspKpis</code> (full dashboard).<br/><br/>
-            <strong>Per-ticket</strong> when needed:
-            <code>findContact</code>, <code>searchTickets</code>,
-            <code>listOpenTickets</code>, <code>getActivityFeed</code>,
-            <code>searchCannedText</code>, <code>createTicket</code>,
-            <code>appendActionToTicket</code>, <code>logNote</code>.
-            Plus <code>haloApiRaw</code> as a REST escape hatch.
+            <code>getMspKpis</code>, <code>getMrrSnapshot</code>,
+            <code>getServiceDeskHealth</code>, <code>getTicketBacklog</code>,
+            <code>getProjectProfitability</code> and more.<br/><br/>
+            <strong>Day-to-day:</strong> <code>findContact</code>,
+            <code>searchTickets</code>, <code>listOpenTickets</code>,
+            <code>createTicket</code>, <code>appendActionToTicket</code>,
+            <code>getAttachment</code> (the assistant can look at a
+            screenshot), <code>uploadAttachment</code>, <code>whoAmI</code>.
+            Plus <code>haloApiGet</code> / <code>haloApiRaw</code> for any
+            other endpoint. Full list in the
+            <a href="/docs/mcp-tools/">tool reference</a>.
           </p>
         </div>
       </div>
@@ -450,6 +464,51 @@
         <li>Universal <code>/auth/callback</code> — Halo admins register one URI for the whole hub</li>
         <li>Reverse proxy to the Halo API — no backend storage; your access + refresh tokens are saved only in the AI client</li>
       </ul>
+    </section>
+
+    <section>
+      <h2>
+        <span class="eyebrow">Documentation</span>
+        Guides, reference and release notes
+      </h2>
+      <div class="grid-3">
+        <div class="card">
+          <span class="tag brand">Outlook</span>
+          <h3>Settings reference</h3>
+          <p>
+            Every control in the add-in's Settings pane: what it changes, its
+            options and default, and where the value is stored.
+          </p>
+          <p style="margin-top: 14px">
+            <a href="/docs/outlook-settings/" style="font-weight: 600">Read the reference →</a>
+          </p>
+        </div>
+        <div class="card">
+          <span class="tag" style="background: #fff4e5; color: #b85c00">MCP</span>
+          <h3>User guide and tool reference</h3>
+          <p>
+            What an assistant can do once connected, how Halo permissions
+            apply, and every tool with its parameters, generated from the
+            server build.
+          </p>
+          <p style="margin-top: 14px">
+            <a href="/docs/mcp-server/" style="font-weight: 600">User guide →</a>
+            &nbsp;·&nbsp;
+            <a href="/docs/mcp-tools/" style="font-weight: 600">Tool reference →</a>
+          </p>
+        </div>
+        <div class="card">
+          <span class="tag">Releases</span>
+          <h3>What's new</h3>
+          <p>
+            Release notes for the add-in and the MCP server, newest first,
+            with the pull request behind each change.
+          </p>
+          <p style="margin-top: 14px">
+            <a href="/changelog/" style="font-weight: 600">See what changed →</a>
+          </p>
+        </div>
+      </div>
     </section>
 
     <section>
@@ -509,6 +568,7 @@
       <div>
         <a href="/outlook/setup/">Outlook setup</a> ·
         <a href="/mcp-setup/">MCP setup</a> ·
+        <a href="/docs/">Docs</a> ·
         <a href="/changelog/">What's new</a> ·
         <a href="https://halotoolkit.com" target="_blank" rel="noopener noreferrer">
           Admin tools at halotoolkit.com
