@@ -8,13 +8,15 @@ the dev → main promotion that carried the change.
 
 ### Hosting
 
-- Production image moved from `node:20-alpine` to `node:24-alpine`. Node 20
-  reached end-of-life in April 2026 and received none of the 9 December 2026
-  Node.js security fixes; the new base is the 24.24.0 build published that
-  day on Alpine 3.25. The image now runs `apk upgrade` at build time so
-  Alpine's musl, OpenSSL, zlib and BusyBox fixes land regardless of when the
-  Node image was last rebuilt, and nginx comes from Alpine 3.25 (1.30.9, which
-  carries the November 2026 HTTP/2 fixes and CVE-2026-141133).
+- Production image rebuilt on current lines: Node 26.15.0 (Active LTS; the
+  9 December 2026 security release) and nginx mainline 1.31.11 (same day's
+  release, carrying the November 2026 HTTP/2 fixes and CVE-2026-141133). The
+  runtime is now the official `nginx:1.31.11-alpine3.24-slim` image with the
+  node binary copied in from `node:26.15.0-alpine3.24`, replacing
+  `node:20-alpine` (Node 20 reached end-of-life in April 2026 and received no
+  December fixes). The image runs `apk upgrade` at build time so Alpine's
+  musl, OpenSSL, zlib and BusyBox fixes land regardless of when the base
+  images were last rebuilt. Both tags are pinned so Dependabot proposes bumps.
 - Build-time dependency chain under the browser-extension bundler pinned past
   three `css-what` advisories via npm overrides.
 
