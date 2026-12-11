@@ -56,9 +56,9 @@ FROM nginx AS runtime
 # musl / openssl / zlib / busybox can lag the Alpine branch in between (the
 # April-2026 node:20-alpine still carried musl and zlib with open High CVEs
 # in December). nginx itself is newer than Alpine's package, so it stays.
-# libstdc++ / libgcc are the node binary's only shared-library dependencies
-# beyond musl.
-RUN apk upgrade --no-cache && apk add --no-cache libstdc++ libgcc tini
+# libatomic / libstdc++ (plus libgcc) are the node binary's shared-library
+# dependencies beyond musl — the same set the official node image installs.
+RUN apk upgrade --no-cache && apk add --no-cache libatomic libstdc++ libgcc tini
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 
