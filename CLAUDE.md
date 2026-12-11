@@ -77,7 +77,7 @@ deliberately not a dependency (its mkcert → node-forge chain carries an unpatc
 - **Runtime = official nginx mainline image + the node binary.** The Dockerfile pins two exact
   tags on the same Alpine minor (`node:26.15.0-alpine3.24` for build stages and the binary,
   `nginx:1.31.11-alpine3.24-slim` for the runtime) and copies `/usr/local/bin/node` into the
-  nginx image with `libstdc++`/`libgcc`. Alpine's own `nginx` package is the stable branch, so
+  nginx image with `libatomic`/`libstdc++`/`libgcc` (the official node image's runtime set; the build's `node --version` step fails if a library is missing). Alpine's own `nginx` package is the stable branch, so
   mainline has to come from nginx's image; the node line is the current Active LTS (26 since
   October 2026; Node 20 went EOL 2026-04-30 and received none of the December 2026 fixes).
   Dependabot's docker ecosystem bumps the `FROM` lines; bump both together and keep the Alpine
