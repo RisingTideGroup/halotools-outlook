@@ -2,7 +2,7 @@
   "name": "halotools-outlook-workspace",
   "version": "0.1.0",
   "private": true,
-  "description": "npm workspace root for the iusehalo tools — the @iusehalo/halo-api shared client plus the Outlook, Teams, MCP and browser-extension apps.",
+  "description": "npm workspace root for the iusehalo tools \u2014 the @iusehalo/halo-api shared client plus the Outlook, Teams, MCP and browser-extension apps.",
   "workspaces": [
     "packages/*",
     "apps/outlook",
@@ -20,5 +20,9 @@
     "build:browser-ext": "npm -w @iusehalo/halo-api run build && npm -w halo-browser-ext run build",
     "typecheck": "npm -w @iusehalo/halo-api run build && npm -w halo-outlook-addin exec -- tsc -b && npm -w halo-teams-app exec -- tsc -b && npm -w halo-mcp-server exec -- tsc --noEmit",
     "validate-manifest": "npm -w halo-outlook-addin run validate-manifest"
+  },
+  "overrides": {
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0"
   }
 }

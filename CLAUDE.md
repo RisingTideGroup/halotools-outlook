@@ -73,7 +73,15 @@ deliberately not a dependency (its mkcert → node-forge chain carries an unpatc
 - `.github/dependabot.yml` opens weekly update PRs (npm grouped minor/patch, GitHub Actions, Docker).
 - Stay on the latest stable major of each dependency. Vite 8 (rolldown) + `@vitejs/plugin-react` 6,
   zod 4, `@modelcontextprotocol/sdk` 1.32+, `office-addin-manifest` 3. Vite 8 needs Node 20.19+ /
-  22.12+ (Dockerfile uses `node:20-alpine`, which satisfies it).
+  22.12+.
+- **Runtime is `node:24-alpine`** (Dockerfile, all stages) and CI runs Node 24. Node 20 went
+  end-of-life on 2026-04-30 and received none of the December 2026 security fixes; its image tag
+  stopped being rebuilt in April. Track the current LTS line and bump the tag when a line goes EOL.
+  The runtime stage runs `apk upgrade` before installing nginx: the node image is only rebuilt on
+  Node release days, so its musl / openssl / zlib / busybox lag the Alpine branch in between.
+- `overrides` in the root `package.json` pin transitive packages past an advisory when the direct
+  dependency has not caught up (today: `css-select` 7 / `css-what` 8.1 under
+  `@crxjs/vite-plugin`, build-time only). Remove an override once the dependency updates.
 
 ## Threading model (Outlook)
 

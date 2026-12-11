@@ -4,6 +4,20 @@ User-visible changes, newest first. Dates are the day the change reached `main`
 (production rebuilds are triggered separately on EasyPanel). PR numbers link to
 the dev → main promotion that carried the change.
 
+## 2026-12-11
+
+### Hosting
+
+- Production image moved from `node:20-alpine` to `node:24-alpine`. Node 20
+  reached end-of-life in April 2026 and received none of the 9 December 2026
+  Node.js security fixes; the new base is the 24.24.0 build published that
+  day on Alpine 3.25. The image now runs `apk upgrade` at build time so
+  Alpine's musl, OpenSSL, zlib and BusyBox fixes land regardless of when the
+  Node image was last rebuilt, and nginx comes from Alpine 3.25 (1.30.9, which
+  carries the November 2026 HTTP/2 fixes and CVE-2026-141133).
+- Build-time dependency chain under the browser-extension bundler pinned past
+  three `css-what` advisories via npm overrides.
+
 ## 2026-12-08
 
 ### Outlook add-in
