@@ -6,7 +6,7 @@
 #   - node: current Active LTS line (26 since October 2026)
 #   - nginx: mainline (1.31.x) from the official image — Alpine's own package
 #     is the stable branch, so mainline has to come from nginx's build
-FROM node:26.15.0-alpine3.24 AS node
+FROM node:26.15.1-alpine3.24 AS node
 FROM nginx:1.31.11-alpine3.24-slim AS nginx
 
 # Build stage — build @iusehalo/halo-api once, then both Vite apps + the MCP server off it.
