@@ -72,8 +72,9 @@ deliberately not a dependency (its mkcert → node-forge chain carries an unpatc
   accepted risk must be documented in `SECURITY.md` and excluded there explicitly (none today).
 - `.github/dependabot.yml` opens weekly update PRs (npm grouped minor/patch, GitHub Actions, Docker).
 - Stay on the latest stable major of each dependency. Vite 8 (rolldown) + `@vitejs/plugin-react` 6,
-  zod 4, `@modelcontextprotocol/sdk` 1.32+, `office-addin-manifest` 3. Vite 8 needs Node 20.19+ /
-  22.12+.
+  TypeScript 7, zod 4, `@modelcontextprotocol/sdk` 1.32+, `office-addin-manifest` 3. Vite 8 needs
+  Node 20.19+ / 22.12+. TypeScript 7 loads no ambient `@types/*` on its own: a workspace that uses
+  Node or other global types must list them in its tsconfig `types` (`apps/mcp` lists `node`).
 - **Runtime = official nginx mainline image + the node binary.** The Dockerfile pins two exact
   tags on the same Alpine minor (`node:26.15.0-alpine3.24` for build stages and the binary,
   `nginx:1.31.11-alpine3.24-slim` for the runtime) and copies `/usr/local/bin/node` into the
