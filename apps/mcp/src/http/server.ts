@@ -37,6 +37,7 @@ import {
 } from "./metadata.js";
 import { handleAuthorize, handleToken } from "./oauth.js";
 import { handleAuthCallback } from "./callback.js";
+import { hostOf, logger } from "../log.js";
 
 function readBody(req: http.IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -104,26 +105,36 @@ function preflight(res: http.ServerResponse): void {
   res.end();
 }
 
-const LOG_REQUESTS = process.env.MCP_LOG_REQUESTS === "1" || process.env.MCP_LOG_REQUESTS === "true";
+/** Request path for the log: no query string (it can carry sign-in codes), and
+ *  the encoded tenant config replaced by the Halo host it stands for. */
+function loggablePath(rawUrl: string): string {
+  const path = rawUrl.split("?", 1)[0];
+  return path.replace(/\/mcp\/t\/[^/]+/, (prefix) => {
+    const parsed = parseTenantPath(prefix);
+    return `/mcp/t/${parsed ? hostOf(parsed.tenant.halo) : "?"}`;
+  });
+}
 
 export function createHttpServer(): http.Server {
   return http.createServer(async (req, res) => {
-    if (LOG_REQUESTS) {
-      const started = Date.now();
-      const method = req.method ?? "?";
-      const url = req.url ?? "?";
-      const origin = (req.headers.origin as string | undefined) ?? "-";
-      const ua = (req.headers["user-agent"] as string | undefined) ?? "-";
-      res.on("finish", () => {
-        process.stderr.write(
-          `mcp ${method} ${url} → ${res.statusCode} (${Date.now() - started}ms) origin=${origin} ua=${ua.slice(0, 80)}\n`,
-        );
+    const started = Date.now();
+    res.on("finish", () => {
+      logger.log("debug", "request", {
+        subject: `${req.method ?? "?"} ${loggablePath(req.url ?? "?")}`,
+        outcome: "answered",
+        status: res.statusCode,
+        ms: Date.now() - started,
+        message: `ua=${(req.headers["user-agent"] ?? "-").slice(0, 80)}`,
       });
-    }
+    });
     try {
       await route(req, res);
     } catch (err) {
-      process.stderr.write(`halo-mcp-server: handler error: ${(err as Error).stack ?? err}\n`);
+      logger.log("error", "server", {
+        outcome: "handler error",
+        status: 500,
+        message: (err as Error).stack ?? String(err),
+      });
       if (!res.headersSent) {
         writeJson(res, 500, { error: "internal_error", message: (err as Error).message });
       }
@@ -273,10 +284,13 @@ async function handleMcpTransport(
   // Halo 401/403 blocks, so a flaky Halo can't trap every request in re-auth.
   const issuer = `${getPublicOrigin(req)}/mcp/t/${configBlob}`;
   if (isAccessTokenExpired(accessToken)) {
+    // Routine: every client gets this about once an hour and then renews.
+    logger.log("debug", "challenge", { outcome: "token expired", tenant: tenant.halo, status: 401 });
     challengeReauth(res, issuer, "The access token expired");
     return;
   }
   if ((await checkHaloToken(tenant.halo, accessToken)) === "invalid") {
+    logger.log("warn", "challenge", { outcome: "token rejected by Halo", tenant: tenant.halo, status: 401 });
     challengeReauth(res, issuer, "The access token was rejected by Halo");
     return;
   }

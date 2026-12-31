@@ -32,6 +32,9 @@ jobs:
 
       - run: npm run build:browser-ext
 
+      # Runs against the built server, including that no token reaches the log.
+      - run: npm -w halo-mcp-server run test
+
       # Vulnerability gate: any advisory at moderate or above in the lockfile
       # fails the build. Accepted risks must be documented in SECURITY.md and
       # excluded explicitly here — none are currently accepted.

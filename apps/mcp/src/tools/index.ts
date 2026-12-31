@@ -1,3 +1,4 @@
+import { logger } from "../log.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import { registerFindContact } from "./findContact.js";
@@ -345,9 +346,16 @@ export function withToolErrorReporting(server: McpServer): McpServer {
               return await cb(...args);
             } catch (err) {
               const report = describeToolError(err);
-              process.stderr.write(
-                `halo-mcp-server: ${name} failed: ${report.error} ${report.status ?? ""} ${report.message}\n`,
-              );
+              // 4xx is Halo turning a call down (a mandatory field, a missing
+              // record): the assistant reads it and adjusts. The rest is a fault.
+              const refused = report.status !== undefined && report.status >= 400 && report.status < 500;
+              logger.log(refused ? "warn" : "error", "tool", {
+                subject: name,
+                outcome: "failed",
+                status: report.status,
+                code: report.error,
+                message: report.message,
+              });
               return {
                 isError: true,
                 content: [{ type: "text", text: JSON.stringify(report, null, 2) }],

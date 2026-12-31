@@ -137,6 +137,11 @@ Email-to-ticket threading uses RFC 5322 headers — no Halo custom fields, no ad
   an access token per request) gets a `HaloApiError` with Halo's body, because there a 403
   is a Halo permission denial the agent must read, not an expired session. Non-JSON 2xx
   bodies throw `HaloApiError` naming the content type instead of a bare SyntaxError.
+- **The MCP server logs only through `apps/mcp/src/log.ts`.** Never write to stderr directly:
+  the logger applies `MCP_LOG_LEVEL` / `MCP_LOG_CODES` / `MCP_LOG_EVENTS` and strips
+  credentials and email addresses. Never pass it a token, request body or query string.
+  `npm run test:mcp` drives the built server against a fake Halo and fails if a token
+  reaches the log.
 - **MCP tool errors are structured.** `withToolErrorReporting` in `apps/mcp/src/tools/index.ts`
   wraps every tool callback and returns `{error, status, message, halo}` as the tool result
   (`isError: true`); tool files just throw. `runSql` flags `load_error` responses the same way.

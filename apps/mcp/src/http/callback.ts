@@ -13,8 +13,9 @@
 // Admins only ever register one URL with Halo for the whole hub.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { takePending, type HaloTokenResponse } from "./state-store.js";
+import { takePending, type HaloTokenResponse, type PendingHaloFlow } from "./state-store.js";
 import { completeMcpFlow, failMcpFlow } from "./oauth.js";
+import { logger } from "../log.js";
 
 const ESC = (s: string): string =>
   s
@@ -24,10 +25,29 @@ const ESC = (s: string): string =>
     .replace(/"/g, "&quot;");
 
 /** OAuth failures are rare and high-value to diagnose, and otherwise get
- *  swallowed into the redirect back to the client — so always surface them on
- *  stderr (EasyPanel captures it) regardless of MCP_LOG_REQUESTS. */
-function logOauthFailure(msg: string): void {
-  process.stderr.write(`halo-mcp-server: oauth: ${msg}\n`);
+ *  swallowed into the redirect back to the client, so they log as errors. */
+function logSigninFailure(
+  pending: PendingHaloFlow,
+  message: string,
+  extra: { status?: number; code?: string } = {},
+): void {
+  logger.log("error", "signin", {
+    outcome: "failed",
+    tenant: pending.haloBaseUrl,
+    ...extra,
+    message: `client ${pending.haloClientId.slice(0, 8)}: ${message}`,
+    secrets: [pending.haloVerifier],
+  });
+}
+
+/** Halo refused to exchange its sign-in code for tokens. */
+class CodeExchangeError extends Error {
+  constructor(
+    readonly status: number,
+    body: string,
+  ) {
+    super(`Halo /auth/token returned ${status}: ${body}`);
+  }
 }
 
 export async function handleAuthCallback(
@@ -79,17 +99,12 @@ async function dispatchMcp(
   if (error) {
     // Halo rejected /authorize (e.g. unregistered redirect_uri, unknown
     // client_id, disabled grant) — it redirected back here with the reason.
-    logOauthFailure(
-      `authorize rejected by halo=${pending.haloBaseUrl} client=${pending.haloClientId}: ` +
-        `error=${error} description="${errorDescription}"`,
-    );
+    logSigninFailure(pending, `authorize rejected: ${errorDescription}`, { code: error });
     failMcpFlow(res, pending, error, errorDescription);
     return;
   }
   if (!code) {
-    logOauthFailure(
-      `no code from halo=${pending.haloBaseUrl} client=${pending.haloClientId}`,
-    );
+    logSigninFailure(pending, "Halo returned no code");
     failMcpFlow(res, pending, "invalid_request", "Halo returned no code.");
     return;
   }
@@ -101,10 +116,10 @@ async function dispatchMcp(
     // The server-to-server code→token exchange failed — the message carries
     // Halo's status + body (PKCE mismatch, confidential-client secret required,
     // version-specific token-endpoint behaviour, etc.).
-    logOauthFailure(
-      `token exchange failed for halo=${pending.haloBaseUrl} client=${pending.haloClientId}: ` +
-        `${(e as Error).message}`,
-    );
+    logSigninFailure(pending, (e as Error).message.split(code).join("[redacted]"), {
+      status: e instanceof CodeExchangeError ? e.status : undefined,
+      code: "code_exchange",
+    });
     failMcpFlow(res, pending, "server_error", (e as Error).message);
     return;
   }
@@ -113,7 +128,7 @@ async function dispatchMcp(
 }
 
 async function exchangeHaloCode(
-  pending: import("./state-store.js").PendingHaloFlow,
+  pending: PendingHaloFlow,
   code: string,
 ): Promise<HaloTokenResponse> {
   const body = new URLSearchParams({
@@ -131,7 +146,7 @@ async function exchangeHaloCode(
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new Error(`Halo /auth/token returned ${res.status}: ${text}`);
+    throw new CodeExchangeError(res.status, text);
   }
   return (await res.json()) as HaloTokenResponse;
 }

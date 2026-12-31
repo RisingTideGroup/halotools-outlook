@@ -31,6 +31,7 @@ import {
 } from "./state-store.js";
 import { challengeFromVerifier, generateVerifier, verifyPkce } from "./pkce.js";
 import type { TenantConfig } from "./tenant.js";
+import { logger } from "../log.js";
 
 function writeJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, {
@@ -171,8 +172,12 @@ async function exchangeCode(
     return;
   }
 
+  const refuse = (tenant: string | undefined, message: string) =>
+    logger.log("warn", "signin", { outcome: "code refused", tenant, status: 400, code: "invalid_grant", message });
+
   const entry = takeCode(code);
   if (!entry) {
+    refuse(undefined, "Unknown or expired authorization code.");
     writeJson(res, 400, {
       error: "invalid_grant",
       error_description: "Unknown or expired authorization code.",
@@ -180,6 +185,7 @@ async function exchangeCode(
     return;
   }
   if (entry.claudeRedirectUri !== redirectUri) {
+    refuse(entry.haloBaseUrl, "redirect_uri mismatch.");
     writeJson(res, 400, {
       error: "invalid_grant",
       error_description: "redirect_uri does not match the one used at /authorize.",
@@ -194,6 +200,7 @@ async function exchangeCode(
       !codeVerifier ||
       !verifyPkce(codeVerifier, entry.claudeCodeChallenge, entry.claudeCodeChallengeMethod ?? "")
     ) {
+      refuse(entry.haloBaseUrl, "PKCE verification failed.");
       writeJson(res, 400, {
         error: "invalid_grant",
         error_description: "PKCE verification failed.",
@@ -202,12 +209,51 @@ async function exchangeCode(
     }
   }
 
+  logger.log("info", "signin", { outcome: "completed", tenant: entry.haloBaseUrl, status: 200 });
   writeJson(res, 200, {
     access_token: entry.haloTokens.access_token,
     refresh_token: entry.haloTokens.refresh_token,
     token_type: "Bearer",
     expires_in: entry.haloTokens.expires_in,
     scope: entry.haloTokens.scope ?? "all",
+  });
+}
+
+/** One line per renewal. The client only ever shows "reconnect", so Halo's own
+ *  reason for a refusal is recorded here or lost. Only `error` and
+ *  `error_description` are read from the reply; a successful reply holds the new
+ *  tokens and is never looked at. */
+function logRefresh(
+  tenant: TenantConfig,
+  upstream: Response,
+  body: string,
+  ms: number,
+  refreshToken: string,
+): void {
+  if (upstream.ok) {
+    logger.log("debug", "refresh", { outcome: "ok", tenant: tenant.halo, status: upstream.status, ms });
+    return;
+  }
+  let code: string | undefined;
+  let message: string;
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown; error_description?: unknown } | null;
+    if (typeof parsed?.error === "string") code = parsed.error;
+    message =
+      typeof parsed?.error_description === "string" ? parsed.error_description : "No reason in Halo's reply.";
+  } catch {
+    // Not from Halo's sign-in service: a gateway or firewall page.
+    message = /<html|<!doctype/i.test(body) ? body : "Halo's reply was not JSON.";
+  }
+  logger.log("error", "refresh", {
+    outcome: "failed",
+    tenant: tenant.halo,
+    status: upstream.status,
+    code,
+    ms,
+    retryAfter: upstream.headers.get("retry-after"),
+    message,
+    secrets: [refreshToken],
   });
 }
 
@@ -219,6 +265,13 @@ async function exchangeRefresh(
 ): Promise<void> {
   const refreshToken = form.get("refresh_token");
   if (!refreshToken) {
+    logger.log("error", "refresh", {
+      outcome: "failed",
+      tenant: tenant.halo,
+      status: 400,
+      code: "invalid_request",
+      message: "The client sent no refresh token.",
+    });
     writeJson(res, 400, {
       error: "invalid_request",
       error_description: "refresh_token is required for refresh_token grant.",
@@ -234,21 +287,34 @@ async function exchangeRefresh(
     refresh_token: refreshToken,
     client_id: tenant.clientId,
   });
+  const started = Date.now();
   let upstreamRes: Response;
+  let text: string;
   try {
     upstreamRes = await fetch(haloUrl, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: upstream,
     });
+    text = await upstreamRes.text();
   } catch (e) {
+    const cause = (e as { cause?: { code?: string } }).cause?.code;
+    logger.log("error", "refresh", {
+      outcome: "failed",
+      tenant: tenant.halo,
+      status: 502,
+      code: cause ?? "network_error",
+      ms: Date.now() - started,
+      message: `Halo unreachable: ${(e as Error).message}`,
+      secrets: [refreshToken],
+    });
     writeJson(res, 502, {
       error: "server_error",
       error_description: `Halo /auth/token unreachable: ${(e as Error).message}`,
     });
     return;
   }
-  const text = await upstreamRes.text();
+  logRefresh(tenant, upstreamRes, text, Date.now() - started, refreshToken);
   res.writeHead(upstreamRes.status, {
     "Content-Type": upstreamRes.headers.get("content-type") ?? "application/json",
     "Cache-Control": "no-store",
