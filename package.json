@@ -18,6 +18,7 @@
     "build:teams": "npm -w @iusehalo/halo-api run build && npm -w halo-teams-app run build",
     "build:mcp": "npm -w @iusehalo/halo-api run build && npm -w halo-mcp-server run build",
     "build:browser-ext": "npm -w @iusehalo/halo-api run build && npm -w halo-browser-ext run build",
+    "test:mcp": "npm run build:mcp && npm -w halo-mcp-server run test",
     "typecheck": "npm -w @iusehalo/halo-api run build && npm -w halo-outlook-addin exec -- tsc -b && npm -w halo-teams-app exec -- tsc -b && npm -w halo-mcp-server exec -- tsc --noEmit",
     "validate-manifest": "npm -w halo-outlook-addin run validate-manifest"
   },

@@ -159,8 +159,45 @@ The standalone `apps/mcp/Dockerfile` still exists if you want to run just the MC
 | `MCP_TRANSPORT`                    | both        | `http` to force HTTP mode (equivalent to `--http`); defaults to stdio.                             |
 | `PORT`                             | http        | Port for the HTTP server. Defaults to `3001`.                                                      |
 | `MCP_PUBLIC_ORIGIN`                | http        | Public origin advertised in OAuth metadata, since nginx sits in front.                             |
-| `MCP_LOG_REQUESTS`                 | http        | `1`/`true` to log each request's method/URL/status/timing to stderr.                               |
+| `MCP_LOG_LEVEL`                    | both        | `off`, `error`, `warn`, `info` (default) or `debug`. See Logging below.                            |
+| `MCP_LOG_CODES`                    | both        | Only these status or error codes, e.g. `401,5xx`; `!404` leaves one out. Default: all.             |
+| `MCP_LOG_EVENTS`                   | both        | Only these events, e.g. `refresh,signin`; `!tool` leaves one out. Default: all.                    |
+| `MCP_LOG_REQUESTS`                 | http        | `1`/`true` to log each request's method/path/status/timing at `info` instead of `debug`.           |
 | `MCP_CUSTOM_HEADER_<id>_NAME` / `MCP_CUSTOM_HEADER_<id>_VALUE` | both | Extra header sent on every outbound Halo call. See below. |
+
+### Logging
+
+One line per event on stderr, for example:
+
+```
+2026-12-31T19:00:00.000Z halo-mcp-server: ERROR refresh failed tenant=halo.acme.com status=400 code=invalid_grant ms=236 "<Halo's message>"
+```
+
+| Event       | Level                                    | What it records                                                                 |
+| ----------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `refresh`   | `error` when refused, `debug` when ok     | A client renewing its Halo token, with Halo's error code and message on refusal |
+| `signin`    | `error` / `warn` on failure, `info` when ok | A new sign-in                                                                 |
+| `challenge` | `warn` if Halo rejected the token, `debug` if it just expired | We answered 401, so the client must renew or sign in       |
+| `tool`      | `warn` for a 4xx from Halo, `error` otherwise | A failed tool call                                                         |
+| `request`   | `debug`                                   | Every HTTP request                                                              |
+| `server`    | `info` / `error`                          | Startup, unexpected exceptions                                                  |
+
+A line must pass all three settings. Codes match a status (`404`), a class (`5xx`) or an
+error code (`invalid_grant`); lines that have no code are not affected by `MCP_LOG_CODES`.
+A fatal startup error is always written. Changes take effect on restart, and the startup
+line shows the active settings.
+
+| To see                             | Set                                        |
+| ---------------------------------- | ------------------------------------------ |
+| Errors only                        | `MCP_LOG_LEVEL=error`                      |
+| Everything except "not found"      | `MCP_LOG_CODES=!404`                       |
+| Only Halo outages                  | `MCP_LOG_CODES=5xx`                        |
+| The full reconnect story           | `MCP_LOG_LEVEL=debug` and `MCP_LOG_EVENTS=refresh,signin,challenge` |
+
+Tokens, sign-in codes, request bodies, query strings and tool arguments are never passed to
+the log. Messages from Halo are also cut to 300 characters on one line, with anything that
+looks like a credential or an email address removed. `test/log.test.mjs` fails if a token
+gets through.
 
 ### Custom outbound headers
 

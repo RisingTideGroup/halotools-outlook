@@ -60,7 +60,9 @@ permission refusal or an expired session. If the assistant reports a permission 
   contact or report data.
 - Tokens are issued by your Halo tenant to the AI client. Revoke them in Halo (Config →
   Integrations → Halo API → your Connect application) at any time.
-- Per-request logging on the server records the method, path and status of each call,
-  never the body or the token.
+- The server logs failed calls, failed sign-ins and refused token renewals: the time, your
+  Halo address, the status and Halo's error message (shortened, with email addresses and
+  anything that looks like a credential removed). It never logs tokens, request bodies or
+  what a tool was asked.
 
 See also: [What's new](../CHANGELOG.md) and the [Outlook settings reference](outlook-settings.md).

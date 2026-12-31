@@ -8,6 +8,7 @@ import {
   withRequestAuth,
 } from "./halo/context.js";
 import { createHttpServer } from "./http/server.js";
+import { cleanMessage, logger } from "./log.js";
 
 // halo-api reads tenant + token via its storage adapter; install ours (which is
 // AsyncLocalStorage-backed) before any tool can run.
@@ -44,9 +45,10 @@ async function runHttp(): Promise<void> {
   const port = Number(process.env.PORT ?? 3001);
   const httpServer = createHttpServer();
   httpServer.listen(port, () => {
-    process.stderr.write(
-      `halo-mcp-server: listening on http://0.0.0.0:${port}\n`,
-    );
+    logger.log("info", "server", {
+      outcome: `listening on http://0.0.0.0:${port}`,
+      message: logger.describe(),
+    });
   });
 
   const shutdown = () => {
@@ -67,6 +69,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  process.stderr.write(`halo-mcp-server: fatal: ${err?.stack ?? err}\n`);
+  // Written whatever the log settings are: the process is about to exit.
+  process.stderr.write(`halo-mcp-server: fatal: ${cleanMessage(String(err?.stack ?? err))}\n`);
   process.exit(1);
 });

@@ -4,6 +4,24 @@ User-visible changes, newest first. Dates are the day the change reached `main`
 (production rebuilds are triggered separately on EasyPanel). PR numbers link to
 the dev → main promotion that carried the change.
 
+## Unreleased
+
+### MCP server
+
+- Log settings: `MCP_LOG_LEVEL` (`off`, `error`, `warn`, `info`, `debug`),
+  `MCP_LOG_CODES` (for example `401,5xx` or `!404`) and `MCP_LOG_EVENTS` (for
+  example `refresh,signin`). Log lines are now one line each, with a timestamp.
+- A refused token renewal is logged with Halo's error code and message, so a
+  "reconnect" prompt in the AI client can be traced to its cause. New sign-ins
+  and tokens rejected by Halo are logged too. No tokens are written.
+- `MCP_LOG_REQUESTS` no longer writes query strings, which could contain
+  one-time sign-in codes.
+
+### Hosting
+
+- nginx no longer logs an error for each missing file (robots.txt,
+  security.txt and similar crawler requests).
+
 ## 2026-12-11
 
 ### Hosting
